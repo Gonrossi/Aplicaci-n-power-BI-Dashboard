@@ -1,131 +1,163 @@
 """
-CSV Dashboard - Fase 1 (carga y resumen) + Fase 2 (tipos y filtros) + Fase 3 (dashboard).
+CSV Dashboard: subís cualquier CSV y genera un dashboard interactivo.
+
+Fase 1: carga y resumen · Fase 2: tipos y filtros · Fase 3: KPIs y gráficos
+Fase 4: exportación y layout final.
+
 Ejecutar con:  streamlit run app.py
 """
+from pathlib import Path
+
 import pandas as pd
 import streamlit as st
 
 from utils.columnas import clasificar_columnas, convertir_fechas
+from utils.exportar import FORMATOS, a_csv, resumen_columnas
 from utils.filtros import filtros_sidebar
-from utils.graficos import (AGREGACIONES, barras_categoria, grafico_cruce, histograma,
-                            linea_temporal, tarjetas_kpi)
+from utils.graficos import (AGREGACIONES, barras_categoria, formato_numero, grafico_cruce,
+                            histograma, linea_temporal, sugerir_promedios, tarjetas_kpi)
 
-# Configuración general de la página (título de la pestaña y ancho completo)
+EJEMPLO = Path(__file__).parent / "data" / "ventas_ejemplo.csv"
+
 st.set_page_config(page_title="CSV Dashboard", page_icon="📊", layout="wide")
-
-st.title("📊 CSV Dashboard")
-st.write("Subí un archivo CSV y te muestro una vista previa y un resumen de los datos.")
 
 
 @st.cache_data
-def cargar_csv(archivo) -> pd.DataFrame:
-    """Lee el CSV probando separadores y encodings comunes.
+def cargar_csv(contenido: bytes) -> pd.DataFrame:
+    """Lee el CSV probando separadores y encodings comunes (el paso 'Origen' de Power Query).
 
-    Equivale al paso 'Origen' de Power Query: detecta el delimitador
-    automáticamente (coma, punto y coma, tab) y prueba UTF-8 y Latin-1,
-    que es lo típico en archivos exportados desde Excel en español.
+    Recibe los bytes del archivo: así la caché sirve igual para un archivo subido
+    que para el de ejemplo.
     """
+    import io
     for encoding in ("utf-8", "latin-1"):
         try:
-            archivo.seek(0)  # volver al inicio del archivo antes de cada intento
-            df = pd.read_csv(archivo, sep=None, engine="python", encoding=encoding)
-            return convertir_fechas(df)  # Fase 2: detecta columnas de fecha
+            df = pd.read_csv(io.BytesIO(contenido), sep=None, engine="python", encoding=encoding)
+            return convertir_fechas(df)  # detecta columnas de fecha (Fase 2)
         except UnicodeDecodeError:
             continue
     raise ValueError("No se pudo leer el archivo. ¿Es un CSV válido?")
 
 
-archivo = st.file_uploader("Elegí un archivo CSV", type=["csv"])
+# ================================================================ Carga del archivo
+with st.sidebar:
+    st.title("📊 CSV Dashboard")
+    archivo = st.file_uploader("Subí un archivo CSV", type=["csv"])
+    usar_ejemplo = st.toggle("Usar datos de ejemplo", value=archivo is None,
+                             help="500 ventas ficticias para probar la app sin tener un CSV.")
 
-if archivo is None:
-    st.info("👆 Esperando un archivo. Podés probar con data/ventas_ejemplo.csv")
-    st.stop()  # corta la ejecución acá hasta que haya archivo
+if archivo is not None and not usar_ejemplo:
+    contenido, nombre = archivo.getvalue(), archivo.name
+elif usar_ejemplo:
+    contenido, nombre = EJEMPLO.read_bytes(), EJEMPLO.name
+else:
+    st.title("📊 CSV Dashboard")
+    st.info("👈 Subí un CSV en la barra lateral, o activá **Usar datos de ejemplo**.")
+    st.stop()
 
 try:
-    df = cargar_csv(archivo)
+    df = cargar_csv(contenido)
 except Exception as error:
     st.error(f"Error al leer el archivo: {error}")
     st.stop()
 
-# ---- Fase 2: clasificación de columnas y filtros ----
 tipos = clasificar_columnas(df)
 df_filtrado = filtros_sidebar(df, tipos)
 
-with st.expander("🧠 Tipos de columna detectados", expanded=True):
-    c1, c2, c3, c4 = st.columns(4)
-    c1.markdown("**🔢 Numéricas**\n\n" + ("\n".join(f"- {c}" for c in tipos["numericas"]) or "—"))
-    c2.markdown("**🏷️ Categóricas**\n\n" + ("\n".join(f"- {c}" for c in tipos["categoricas"]) or "—"))
-    c3.markdown("**📅 Fechas**\n\n" + ("\n".join(f"- {c}" for c in tipos["fechas"]) or "—"))
-    c4.markdown("**📝 Otras (sin filtro)**\n\n" + ("\n".join(f"- {c}" for c in tipos["otras"]) or "—"))
+# ================================================================ Encabezado
+st.title("📊 CSV Dashboard")
+st.caption(f"Archivo: **{nombre}**")
 
-# ---- Resumen básico (las "tarjetas" de arriba), ahora sobre los datos filtrados ----
-st.subheader("Resumen")
-col1, col2, col3 = st.columns(3)
-col1.metric(
-    "Registros", f"{len(df_filtrado):,}",
-    delta=f"{len(df_filtrado) - len(df):,} por filtros" if len(df_filtrado) < len(df) else None,
-)                                                                       # = COUNTROWS(Tabla) con filtros aplicados
-col2.metric("Columnas", df.shape[1])
-col3.metric("Valores nulos", f"{int(df_filtrado.isna().sum().sum()):,}")  # = suma de BLANK() en todas las columnas
+c1, c2, c3, c4 = st.columns(4)
+c1.metric("Registros", formato_numero(len(df_filtrado)),
+          delta=f"{formato_numero(len(df_filtrado) - len(df))} por filtros" if len(df_filtrado) < len(df) else None)
+c2.metric("Columnas", df.shape[1])
+c3.metric("Valores nulos", formato_numero(int(df_filtrado.isna().sum().sum())))
+c4.metric("% del total", f"{len(df_filtrado) / len(df):.0%}".replace(".", ","))
 
 if df_filtrado.empty:
     st.warning("Ningún registro cumple los filtros. Probá ampliarlos en la barra lateral.")
     st.stop()
 
-# ---- Fase 3: KPIs ----
-st.subheader("KPIs")
-tarjetas_kpi(df_filtrado, tipos["numericas"])
+tab_dash, tab_cruce, tab_datos, tab_export = st.tabs(
+    ["📈 Dashboard", "🔀 Cruzar columnas", "🗂️ Datos", "⬇️ Exportar"])
 
-# ---- Fase 3: gráficos automáticos ----
-st.subheader("Gráficos automáticos")
-izquierda, derecha = st.columns(2)
+# ================================================================ Dashboard
+with tab_dash:
+    with st.expander("⚙️ Configurar KPIs"):
+        kpis = st.multiselect("Columnas a mostrar como KPI", tipos["numericas"],
+                              default=tipos["numericas"][:8], key="kpis")
+        como_promedio = st.multiselect(
+            "Mostrar como promedio en vez de total", kpis,
+            default=[c for c in sugerir_promedios(df, tipos["numericas"]) if c in kpis],
+            help="Para columnas donde sumar no tiene sentido, como puntajes o porcentajes.",
+            key="kpis_promedio")
+    tarjetas_kpi(df_filtrado, kpis, como_promedio)
 
-with izquierda:
-    if tipos["categoricas"]:
-        cat = st.selectbox("Registros por categoría", tipos["categoricas"], key="graf_cat")
-        barras_categoria(df_filtrado, cat)
+    izquierda, derecha = st.columns(2)
+    with izquierda:
+        if tipos["categoricas"]:
+            with st.container(border=True):
+                cat = st.selectbox("Registros por categoría", tipos["categoricas"], key="graf_cat")
+                barras_categoria(df_filtrado, cat)
+    with derecha:
+        if tipos["numericas"]:
+            with st.container(border=True):
+                num = st.selectbox("Distribución de", tipos["numericas"], key="graf_hist")
+                histograma(df_filtrado, num)
 
-with derecha:
-    if tipos["numericas"]:
-        num = st.selectbox("Distribución de", tipos["numericas"], key="graf_hist")
-        histograma(df_filtrado, num)
+    if tipos["fechas"]:
+        with st.container(border=True):
+            c_fecha, c_valor, c_agg = st.columns([2, 2, 1])
+            fecha = c_fecha.selectbox("Evolución en el tiempo por", tipos["fechas"], key="graf_fecha")
+            valor = c_valor.selectbox("Valor", ["(cantidad de registros)"] + tipos["numericas"], key="graf_valor")
+            agg = c_agg.selectbox("Cálculo", ["Suma", "Promedio"], key="graf_agg",
+                                  disabled=valor == "(cantidad de registros)")
+            linea_temporal(df_filtrado, fecha, None if valor.startswith("(") else valor, AGREGACIONES[agg])
 
-if tipos["fechas"]:
-    c_fecha, c_valor, c_agg = st.columns([2, 2, 1])
-    fecha = c_fecha.selectbox("Evolución en el tiempo por", tipos["fechas"], key="graf_fecha")
-    valor = c_valor.selectbox("Valor", ["(cantidad de registros)"] + tipos["numericas"], key="graf_valor")
-    agg = c_agg.radio("Cálculo", ["Suma", "Promedio"], horizontal=True, key="graf_agg",
-                      disabled=valor == "(cantidad de registros)")
-    linea_temporal(df_filtrado, fecha, None if valor.startswith("(") else valor, AGREGACIONES[agg])
+# ================================================================ Cruce de columnas
+with tab_cruce:
+    graficables = tipos["categoricas"] + tipos["fechas"] + tipos["numericas"]
+    if len(graficables) >= 2:
+        c_x, c_y, c_agg2 = st.columns([2, 2, 1])
+        eje_x = c_x.selectbox("Columna 1", graficables, index=0, key="cruce_x")
+        opciones_y = [c for c in graficables if c != eje_x]
+        # Por defecto proponemos categoría × primer número (ej. región × cantidad)
+        sugerida = next((c for c in tipos["numericas"] if c != eje_x), opciones_y[0])
+        eje_y = c_y.selectbox("Columna 2", opciones_y, index=opciones_y.index(sugerida), key="cruce_y")
+        agg2 = c_agg2.selectbox("Cálculo", list(AGREGACIONES), key="cruce_agg")
+        grafico_cruce(df_filtrado, eje_x, eje_y, tipos, AGREGACIONES[agg2])
+    else:
+        st.info("Se necesitan al menos dos columnas numéricas, categóricas o de fecha para cruzar.")
 
-# ---- Fase 3: cruce de dos columnas ----
-st.subheader("Cruzá dos columnas")
-graficables = tipos["categoricas"] + tipos["fechas"] + tipos["numericas"]
-if len(graficables) >= 2:
-    c_x, c_y, c_agg2 = st.columns([2, 2, 1])
-    eje_x = c_x.selectbox("Columna 1", graficables, index=0, key="cruce_x")
-    opciones_y = [c for c in graficables if c != eje_x]
-    # Por defecto proponemos categoría × primer número (ej. región × cantidad)
-    sugerida = next((c for c in tipos["numericas"] if c != eje_x), opciones_y[0])
-    eje_y = c_y.selectbox("Columna 2", opciones_y, index=opciones_y.index(sugerida), key="cruce_y")
-    agg2 = c_agg2.selectbox("Cálculo", list(AGREGACIONES), key="cruce_agg")
-    grafico_cruce(df_filtrado, eje_x, eje_y, tipos, AGREGACIONES[agg2])
-else:
-    st.info("Se necesitan al menos dos columnas numéricas, categóricas o de fecha para cruzar.")
+# ================================================================ Datos
+with tab_datos:
+    izquierda, derecha = st.columns([3, 2])
+    with izquierda:
+        st.subheader("Vista previa")
+        n_filas = st.slider("Filas a mostrar", min_value=5, max_value=100, value=10, step=5)
+        st.dataframe(df_filtrado.head(n_filas), width="stretch", hide_index=True)
+    with derecha:
+        st.subheader("Tipos detectados")
+        for titulo, clave in [("🔢 Numéricas", "numericas"), ("🏷️ Categóricas", "categoricas"),
+                              ("📅 Fechas", "fechas"), ("📝 Otras (sin filtro)", "otras")]:
+            st.markdown(f"**{titulo}:** " + (", ".join(f"`{c}`" for c in tipos[clave]) or "—"))
+    st.subheader("Resumen por columna")
+    resumen = resumen_columnas(df_filtrado, tipos)
+    st.dataframe(resumen, width="stretch", hide_index=True)
 
-st.divider()
-
-# ---- Vista previa ----
-st.subheader("Vista previa")
-n_filas = st.slider("Filas a mostrar", min_value=5, max_value=100, value=10, step=5)
-st.dataframe(df_filtrado.head(n_filas), width="stretch")
-
-# ---- Detalle por columna (como el "Perfil de columna" de Power Query) ----
-st.subheader("Detalle por columna")
-detalle = pd.DataFrame({
-    "Tipo detectado": df_filtrado.dtypes.astype(str),
-    "Nulos": df_filtrado.isna().sum(),
-    "% Nulos": (df_filtrado.isna().mean() * 100).round(1),
-    "Valores distintos": df_filtrado.nunique(),
-})
-st.dataframe(detalle, width="stretch")
+# ================================================================ Exportar
+with tab_export:
+    st.write("Descargá los datos con los filtros que tengas aplicados en la barra lateral.")
+    formato = st.radio("Formato", list(FORMATOS), horizontal=True,
+                       help="Si lo vas a abrir con Excel en español, usá el separador ;")
+    base = Path(nombre).stem
+    izquierda, derecha = st.columns(2)
+    with izquierda, st.container(border=True):
+        st.markdown(f"**Datos filtrados**  \n{formato_numero(len(df_filtrado))} registros × {df.shape[1]} columnas")
+        st.download_button("⬇️ Descargar datos filtrados", a_csv(df_filtrado, formato),
+                           file_name=f"{base}_filtrado.csv", mime="text/csv", width="stretch")
+    with derecha, st.container(border=True):
+        st.markdown(f"**Resumen por columna**  \nTipo, nulos, distintos, suma, promedio, mín y máx")
+        st.download_button("⬇️ Descargar resumen", a_csv(resumen, formato),
+                           file_name=f"{base}_resumen.csv", mime="text/csv", width="stretch")

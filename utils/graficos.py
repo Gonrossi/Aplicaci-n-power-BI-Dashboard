@@ -54,21 +54,31 @@ def _agrupar_otros(serie: pd.Series, n: int = MAX_BARRAS) -> pd.Series:
 
 
 # ---------------------------------------------------------------- KPIs
-def tarjetas_kpi(df: pd.DataFrame, numericas: list[str], por_fila: int = 4):
-    """Una tarjeta por columna numérica: total grande y promedio abajo.
+def sugerir_promedios(df: pd.DataFrame, numericas: list[str]) -> list[str]:
+    """Columnas donde sumar no tiene sentido: escalas cortas como puntajes de 1 a 5."""
+    return [c for c in numericas if df[c].nunique() <= 10 and df[c].min() >= 0 and df[c].max() <= 10]
+
+
+def tarjetas_kpi(df: pd.DataFrame, columnas: list[str], como_promedio: list[str], por_fila: int = 4):
+    """Una tarjeta por columna: el valor principal grande y el resto abajo.
 
     Total = SUM(Tabla[col]) y Promedio = AVERAGE(Tabla[col]) en DAX.
     """
-    if not numericas:
+    if not columnas:
         st.info("No hay columnas numéricas para calcular KPIs.")
         return
-    for inicio in range(0, len(numericas), por_fila):
-        columnas = st.columns(por_fila)
-        for contenedor, col in zip(columnas, numericas[inicio:inicio + por_fila]):
+    for inicio in range(0, len(columnas), por_fila):
+        filas = st.columns(por_fila)
+        for contenedor, col in zip(filas, columnas[inicio:inicio + por_fila]):
+            total, promedio = df[col].sum(), df[col].mean()
+            minimo, maximo = formato_numero(df[col].min()), formato_numero(df[col].max())
             with contenedor.container(border=True):
-                st.metric(f"Total {col}", formato_numero(df[col].sum()))
-                st.caption(f"Promedio: **{formato_numero(df[col].mean())}** · "
-                           f"Mín: {formato_numero(df[col].min())} · Máx: {formato_numero(df[col].max())}")
+                if col in como_promedio:
+                    st.metric(f"Promedio {col}", formato_numero(promedio))
+                    st.caption(f"Mín: {minimo} · Máx: {maximo}")
+                else:
+                    st.metric(f"Total {col}", formato_numero(total))
+                    st.caption(f"Promedio: **{formato_numero(promedio)}** · Mín: {minimo} · Máx: {maximo}")
 
 
 # ---------------------------------------------------------------- Gráficos automáticos
