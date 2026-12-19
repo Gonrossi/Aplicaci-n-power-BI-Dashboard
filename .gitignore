@@ -1,0 +1,6 @@
+# Entorno virtual y cachés de Python
+.venv/
+__pycache__/
+*.pyc
+# Configuración local de Streamlit con secretos
+.streamlit/secrets.toml
