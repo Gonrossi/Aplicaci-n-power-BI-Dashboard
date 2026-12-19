@@ -3,15 +3,39 @@
 Cada función recibe el DataFrame ya filtrado y decide qué mostrar según el tipo
 de columna. Es el equivalente a armar visuales en Power BI, pero generados por código.
 """
+import numpy as np
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
+import plotly.io as pio
 import streamlit as st
 
-# Paleta categórica (en orden fijo: la categoría 1 siempre usa el color 1).
-PALETA = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+from utils.columnas import tipo_de
+
+# Paleta categórica (la misma que `chartCategoricalColors` en .streamlit/config.toml).
+PALETA = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#f97316", "#a855f7"]
 COLOR_PRINCIPAL = PALETA[0]
+ESCALA = ["#eef2ff", "#a5b4fc", "#6366f1", "#3730a3"]          # secuencial (más = más oscuro)
+DIVERGENTE = ["#f97316", "#fde6d3", "#f1f5f9", "#c7d2fe", "#4f46e5"]  # -1 naranja · 0 gris · +1 índigo
+FUENTE = "Inter, system-ui, sans-serif"
 MAX_BARRAS = 10  # más categorías que esto se agrupan en "Otros"
-AGREGACIONES = {"Suma": "sum", "Promedio": "mean", "Conteo": "count"}
+AGREGACIONES = {"Suma": "sum", "Promedio": "mean", "Mediana": "median", "Conteo": "count"}
+SIN_VALOR = "(cantidad de registros)"
+
+# Plantilla única: todos los gráficos comparten fuente, paleta y fondo transparente
+# (así se ven bien tanto en modo claro como en modo oscuro).
+pio.templates["dashboard"] = go.layout.Template(layout=go.Layout(
+    font=dict(family=FUENTE, size=13, color="#64748b"),  # gris medio: se lee en claro y en oscuro
+    colorway=PALETA,
+    paper_bgcolor="rgba(0,0,0,0)",
+    plot_bgcolor="rgba(0,0,0,0)",
+    hoverlabel=dict(font_family=FUENTE, namelength=-1),
+    xaxis=dict(showgrid=False, zeroline=False, ticks="", automargin=True, title_standoff=12,
+               linecolor="rgba(128,128,128,0.25)"),
+    yaxis=dict(gridcolor="rgba(128,128,128,0.15)", zeroline=False, ticks="", automargin=True, title_standoff=12),
+    coloraxis=dict(colorbar=dict(outlinewidth=0, thickness=12)),
+    separators=",.",  # decimales con coma y miles con punto, como en Argentina
+))
 
 
 def _a_formato_ar(texto: str) -> str:
@@ -21,7 +45,7 @@ def _a_formato_ar(texto: str) -> str:
 
 def formato_numero(valor: float) -> str:
     """1234567 -> '1,23 M' (formato corto y argentino para tarjetas)."""
-    if pd.isna(valor):
+    if valor is None or pd.isna(valor):
         return "—"
     for limite, sufijo in ((1e9, " mil M"), (1e6, " M"), (1e3, " mil")):
         if abs(valor) >= limite:
@@ -30,94 +54,165 @@ def formato_numero(valor: float) -> str:
     return _a_formato_ar(texto)
 
 
+def formato_pct(valor: float, decimales: int = 0) -> str:
+    return _a_formato_ar(f"{valor:.{decimales}%}")
+
+
 def _estilo(fig, alto: int = 360):
-    """Estilo común: sin título interno, márgenes chicos, grilla suave."""
-    fig.update_layout(
-        height=alto, margin=dict(l=10, r=10, t=10, b=10),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None),
-        hoverlabel=dict(namelength=-1),
-        separators=",.",  # decimales con coma y miles con punto, como en Argentina
-    )
-    fig.update_xaxes(showgrid=False)
-    fig.update_yaxes(gridcolor="rgba(128,128,128,0.15)")
+    """Estilo común: plantilla propia, sin título interno, márgenes chicos."""
+    fig.update_layout(template="dashboard", height=alto, margin=dict(l=8, r=8, t=8, b=8),
+                      legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None))
     return fig
 
 
-def _mostrar(fig, alto: int = 360):
-    st.plotly_chart(_estilo(fig, alto), width="stretch", config={"displaylogo": False})
+def mostrar(fig, alto: int = 360, key: str | None = None):
+    st.plotly_chart(_estilo(fig, alto), width="stretch", theme=None, key=key,
+                    config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]})
 
 
 def _agrupar_otros(serie: pd.Series, n: int = MAX_BARRAS) -> pd.Series:
     """Deja las n categorías más frecuentes y junta el resto en 'Otros'."""
+    serie = serie.astype(object)
     top = serie.value_counts().nlargest(n).index
     return serie.where(serie.isin(top) | serie.isna(), "Otros")
 
 
+def _espacio_etiquetas(fig, valores: pd.Series):
+    """Deja aire a la derecha de las barras horizontales para que el número no se corte."""
+    maximo, minimo = valores.max(), min(valores.min(), 0)
+    if pd.notna(maximo) and maximo > 0:
+        fig.update_xaxes(range=[minimo * 1.2, maximo * 1.22])
+
+
+def granularidad(fechas: pd.Series) -> tuple[str, str]:
+    """Elige día/semana/mes/trimestre según cuántos días abarcan los datos."""
+    dias = (fechas.max() - fechas.min()).days
+    if dias <= 62:
+        return "D", "día"
+    if dias <= 180:
+        return "W-MON", "semana"
+    if dias <= 365 * 3:
+        return "MS", "mes"
+    return "QS", "trimestre"
+
+
 # ---------------------------------------------------------------- KPIs
 def sugerir_promedios(df: pd.DataFrame, numericas: list[str]) -> list[str]:
-    """Columnas donde sumar no tiene sentido: escalas cortas como puntajes de 1 a 5."""
-    return [c for c in numericas if df[c].nunique() <= 10 and df[c].min() >= 0 and df[c].max() <= 10]
+    """Columnas donde sumar no tiene sentido: puntajes cortos (1 a 10) o porcentajes."""
+    sugeridas = []
+    for c in numericas:
+        serie = df[c].dropna()
+        if serie.empty:
+            continue
+        puntaje = serie.nunique() <= 10 and serie.min() >= 0 and serie.max() <= 10
+        porcentaje = any(p in c.lower() for p in ("pct", "porc", "%", "tasa", "ratio", "precio", "edad"))
+        if puntaje or porcentaje:
+            sugeridas.append(c)
+    return sugeridas
 
 
-def tarjetas_kpi(df: pd.DataFrame, columnas: list[str], como_promedio: list[str], por_fila: int = 4):
-    """Una tarjeta por columna: el valor principal grande y el resto abajo.
+def _serie_periodica(df: pd.DataFrame, col_fecha: str, col: str, agregacion: str) -> pd.Series:
+    datos = df.dropna(subset=[col_fecha])
+    if datos.empty:
+        return pd.Series(dtype=float)
+    frecuencia, _ = granularidad(datos[col_fecha])
+    return datos.groupby(pd.Grouper(key=col_fecha, freq=frecuencia))[col].agg(agregacion)
 
-    Total = SUM(Tabla[col]) y Promedio = AVERAGE(Tabla[col]) en DAX.
+
+def tarjetas_kpi(df: pd.DataFrame, columnas: list[str], como_promedio: list[str],
+                 col_fecha: str | None = None, por_fila: int = 4):
+    """Una tarjeta por columna con el total (o promedio), la variación vs. el período
+    anterior y una mini tendencia.
+
+    Total = SUM(Tabla[col]), Promedio = AVERAGE(Tabla[col]) y la variación es el
+    clásico "vs. mes anterior" que en DAX se arma con DATEADD.
     """
     if not columnas:
-        st.info("No hay columnas numéricas para calcular KPIs.")
+        st.info("No hay columnas numéricas para calcular KPIs.", icon=":material/info:")
         return
+    etiqueta_periodo = granularidad(df[col_fecha].dropna())[1] if col_fecha and df[col_fecha].notna().any() else None
     for inicio in range(0, len(columnas), por_fila):
         filas = st.columns(por_fila)
         for contenedor, col in zip(filas, columnas[inicio:inicio + por_fila]):
-            total, promedio = df[col].sum(), df[col].mean()
-            minimo, maximo = formato_numero(df[col].min()), formato_numero(df[col].max())
-            with contenedor.container(border=True):
-                if col in como_promedio:
-                    st.metric(f"Promedio {col}", formato_numero(promedio))
-                    st.caption(f"Mín: {minimo} · Máx: {maximo}")
-                else:
-                    st.metric(f"Total {col}", formato_numero(total))
-                    st.caption(f"Promedio: **{formato_numero(promedio)}** · Mín: {minimo} · Máx: {maximo}")
+            promedio = col in como_promedio
+            valor = df[col].mean() if promedio else df[col].sum()
+            delta, tendencia = None, None
+            if etiqueta_periodo:
+                serie = _serie_periodica(df, col_fecha, col, "mean" if promedio else "sum").dropna()
+                if len(serie) >= 2:
+                    tendencia = serie.tail(24).round(4).tolist()
+                    anterior, ultimo = serie.iloc[-2], serie.iloc[-1]
+                    if anterior:
+                        delta = formato_pct((ultimo - anterior) / abs(anterior), 1)
+                        if not delta.startswith("-"):
+                            delta = "+" + delta
+            contenedor.metric(
+                f"{'Promedio' if promedio else 'Total'} · {col}", formato_numero(valor),
+                delta=delta, border=True, chart_data=tendencia, chart_type="area",
+                delta_description=f"vs. {etiqueta_periodo} anterior" if delta else None,
+                help=f"Mín: {formato_numero(df[col].min())} · Máx: {formato_numero(df[col].max())} · "
+                     f"Promedio: {formato_numero(df[col].mean())}")
 
 
 # ---------------------------------------------------------------- Gráficos automáticos
-def barras_categoria(df: pd.DataFrame, col: str):
-    """Cantidad de registros por categoría (como un gráfico de barras con 'Recuento')."""
-    conteo = _agrupar_otros(df[col]).value_counts().reset_index()
-    conteo.columns = [col, "Registros"]
-    fig = px.bar(conteo.sort_values("Registros"), x="Registros", y=col, orientation="h",
-                 color_discrete_sequence=[COLOR_PRINCIPAL], text="Registros")
-    fig.update_traces(marker_cornerradius=4, textposition="outside", cliponaxis=False)
-    fig.update_layout(yaxis_title=None)
-    _mostrar(fig, alto=max(240, 34 * len(conteo) + 60))
+def barras_categoria(df: pd.DataFrame, col: str, valor: str = SIN_VALOR, agregacion: str = "sum",
+                     top: int = MAX_BARRAS):
+    """Ranking de categorías: cantidad de registros, o suma/promedio de una columna numérica."""
+    datos = df.assign(**{col: _agrupar_otros(df[col], top).fillna("(vacío)")})
+    if valor == SIN_VALOR:
+        resumen = datos[col].value_counts().rename("Registros").reset_index()
+        eje = "Registros"
+    else:
+        resumen = datos.groupby(col)[valor].agg(agregacion).reset_index()
+        eje = valor
+    resumen = resumen.sort_values(eje)
+    resumen[col] = resumen[col].astype(str)
+    etiquetas = [formato_numero(v) for v in resumen[eje]]
+    # Resaltamos la barra más alta y las demás quedan en un tono más suave.
+    colores = [COLOR_PRINCIPAL if i == len(resumen) - 1 else "#a5b4fc" for i in range(len(resumen))]
+    fig = go.Figure(go.Bar(x=resumen[eje], y=resumen[col], orientation="h", marker_color=colores,
+                           marker_cornerradius=6, text=etiquetas, textposition="outside",
+                           cliponaxis=False, hovertemplate="%{y}: %{x:,.2f}<extra></extra>"))
+    fig.update_layout(yaxis_title=None, xaxis_title=eje, xaxis_showticklabels=False)
+    _espacio_etiquetas(fig, resumen[eje])
+    mostrar(fig, alto=max(240, 34 * len(resumen) + 60))
 
 
 def histograma(df: pd.DataFrame, col: str):
-    """Distribución de una columna numérica."""
-    fig = px.histogram(df, x=col, nbins=30, color_discrete_sequence=[COLOR_PRINCIPAL])
-    fig.update_traces(marker_line_width=1, marker_line_color="white")
-    fig.update_layout(yaxis_title="Registros", bargap=0.05)
-    _mostrar(fig)
+    """Distribución de una columna numérica.
+
+    Calculamos los intervalos con numpy y mandamos solo 30 barras al navegador:
+    con 300.000 filas eso pasa de ~4 MB a unos pocos KB.
+    """
+    valores = df[col].dropna().to_numpy(dtype=float)
+    if valores.size == 0:
+        st.info("No hay valores para graficar.")
+        return
+    if np.all(np.mod(valores, 1) == 0) and np.unique(valores).size <= 40:
+        # Enteros con pocos valores (cantidades, puntajes): una barra por valor, sin huecos raros.
+        bins = np.arange(valores.min() - 0.5, valores.max() + 1.5)
+    else:
+        bins = min(30, max(5, int(np.sqrt(valores.size))))
+    conteos, bordes = np.histogram(valores, bins=bins)
+    centros = (bordes[:-1] + bordes[1:]) / 2
+    fig = go.Figure(go.Bar(x=centros, y=conteos, width=np.diff(bordes) * 0.94, marker_color=COLOR_PRINCIPAL,
+                           marker_cornerradius=4, customdata=np.stack([bordes[:-1], bordes[1:]], axis=1),
+                           hovertemplate="%{customdata[0]:,.2f} a %{customdata[1]:,.2f}: %{y} registros<extra></extra>"))
+    mediana = float(np.median(valores))
+    fig.add_vline(x=mediana, line_dash="dot", line_color="#f59e0b",
+                  annotation_text=f"mediana {formato_numero(mediana)}", annotation_font_color="#f59e0b")
+    fig.update_layout(yaxis_title="Registros", xaxis_title=col)
+    mostrar(fig)
 
 
-def _granularidad(fechas: pd.Series) -> tuple[str, str]:
-    """Elige día/semana/mes según cuántos días abarcan los datos."""
-    dias = (fechas.max() - fechas.min()).days
-    if dias <= 62:
-        return "D", "Día"
-    if dias <= 365 * 2:
-        return "MS", "Mes"
-    return "QS", "Trimestre"
-
-
-def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agregacion: str = "sum"):
+def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agregacion: str = "sum",
+                   area: bool = True, key: str | None = None):
     """Evolución en el tiempo. Sin columna de valor, cuenta registros."""
     datos = df.dropna(subset=[col_fecha])
     if datos.empty:
         st.info("No hay fechas para graficar.")
         return
-    frecuencia, etiqueta = _granularidad(datos[col_fecha])
+    frecuencia, etiqueta = granularidad(datos[col_fecha])
     agrupado = datos.groupby(pd.Grouper(key=col_fecha, freq=frecuencia))
     if col_valor is None:
         serie = agrupado.size().rename("Registros").reset_index()
@@ -125,76 +220,165 @@ def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agre
     else:
         serie = agrupado[col_valor].agg(agregacion).reset_index()
         y = col_valor
-    fig = px.line(serie, x=col_fecha, y=y, markers=True, color_discrete_sequence=[COLOR_PRINCIPAL])
-    fig.update_traces(line_width=2, marker_size=8)
-    fig.update_layout(xaxis_title=f"{col_fecha} (por {etiqueta.lower()})", hovermode="x unified")
+    fig = go.Figure(go.Scatter(
+        x=serie[col_fecha], y=serie[y], mode="lines+markers", line=dict(width=2.5, color=COLOR_PRINCIPAL, shape="spline",
+                                                                        smoothing=0.6),
+        marker=dict(size=7, color=COLOR_PRINCIPAL, line=dict(width=2, color="white")),
+        fill="tozeroy" if area else None, fillcolor="rgba(99,102,241,0.12)", name=y))
+    # Marcamos el pico para que salte a la vista.
+    if len(serie) > 2 and serie[y].notna().any():
+        pico = serie.loc[serie[y].idxmax()]
+        fig.add_annotation(x=pico[col_fecha], y=pico[y], text=f"Pico: {formato_numero(pico[y])}",
+                           showarrow=True, arrowhead=0, ay=-30, font_color=COLOR_PRINCIPAL)
+    fig.update_layout(xaxis_title=f"{col_fecha} (por {etiqueta})", yaxis_title=y, hovermode="x unified")
     fig.update_yaxes(rangemode="tozero")  # el eje arranca en 0 para no exagerar las subidas y bajadas
-    _mostrar(fig)
+    mostrar(fig, key=key)
+
+
+def mapa_correlaciones(df: pd.DataFrame, numericas: list[str]) -> tuple[str, str, float] | None:
+    """Matriz de correlación entre columnas numéricas. Devuelve el par más relacionado."""
+    datos = df[numericas].dropna(how="all")
+    if len(datos) > 50_000:
+        datos = datos.sample(50_000, random_state=0)
+    corr = datos.corr()
+    fig = px.imshow(corr, text_auto=".2f", aspect="auto", zmin=-1, zmax=1, color_continuous_scale=DIVERGENTE)
+    fig.update_layout(coloraxis_colorbar=dict(title="r", thickness=12))
+    fig.update_xaxes(side="bottom")
+    mostrar(fig, max(320, 46 * len(numericas) + 80))
+    pares = corr.where(np.triu(np.ones(corr.shape, dtype=bool), k=1)).stack().dropna()
+    if pares.empty:
+        return None
+    (a, b), valor = pares.abs().idxmax(), pares[pares.abs().idxmax()]
+    return a, b, float(valor)
 
 
 # ---------------------------------------------------------------- Cruce de dos columnas
-def tipo_de(col: str, tipos: dict[str, list[str]]) -> str:
-    for tipo, columnas in tipos.items():
-        if col in columnas:
-            return tipo
-    return "otras"
+def tipos_de_grafico(tx: str, ty: str) -> list[str]:
+    """Qué gráficos tienen sentido para cada combinación de tipos (x siempre categoría o fecha)."""
+    if (tx, ty) == ("numericas", "numericas"):
+        return ["Dispersión", "Densidad"]
+    if (tx, ty) == ("categoricas", "numericas"):
+        return ["Barras", "Cajas", "Treemap"]
+    if (tx, ty) == ("fechas", "numericas"):
+        return ["Línea", "Barras"]
+    if (tx, ty) == ("fechas", "categoricas"):
+        return ["Líneas", "Área apilada"]
+    if (tx, ty) == ("categoricas", "categoricas"):
+        return ["Matriz", "Barras apiladas", "Treemap"]
+    return []
 
 
-def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]], agregacion: str):
-    """Elige el gráfico según los tipos de las dos columnas elegidas."""
+def ordenar_cruce(x: str, y: str, tipos: dict[str, list[str]]) -> tuple[str, str, str, str]:
+    """Categoría o fecha siempre va en el eje X; si vino al revés, las damos vuelta."""
     tx, ty = tipo_de(x, tipos), tipo_de(y, tipos)
-
-    # Categoría o fecha siempre va en el eje X; si vino al revés, las damos vuelta.
-    if tx == "numericas" and ty in ("categoricas", "fechas"):
+    if (tx == "numericas" and ty in ("categoricas", "fechas")) or (tx == "categoricas" and ty == "fechas"):
         x, y, tx, ty = y, x, ty, tx
+    return x, y, tx, ty
+
+
+def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]], agregacion: str,
+                  tipo_grafico: str | None = None):
+    """Elige el gráfico según los tipos de las dos columnas elegidas."""
+    x, y, tx, ty = ordenar_cruce(x, y, tipos)
+    opciones = tipos_de_grafico(tx, ty)
+    if not opciones:
+        st.info("Esta combinación no se puede graficar. Probá con columnas numéricas, categóricas o de fecha.")
+        return
+    tipo_grafico = tipo_grafico if tipo_grafico in opciones else opciones[0]
 
     if tx == "numericas" and ty == "numericas":
-        # Dispersión: ¿hay relación entre las dos?
         muestra = df[[x, y]].dropna()
-        if len(muestra) > 5000:
+        if muestra.empty:
+            st.info("No hay filas con valores en las dos columnas.")
+            return
+        if len(muestra) > 5000 and tipo_grafico == "Dispersión":
             muestra = muestra.sample(5000, random_state=0)
             st.caption("Se muestran 5.000 puntos al azar para que el gráfico sea rápido.")
-        fig = px.scatter(muestra, x=x, y=y, color_discrete_sequence=[COLOR_PRINCIPAL], opacity=0.6)
-        fig.update_traces(marker_size=8, marker_line_width=1, marker_line_color="white")
-        _mostrar(fig, 420)
+        if tipo_grafico == "Dispersión":
+            fig = px.scatter(muestra, x=x, y=y, opacity=0.55, color_discrete_sequence=[COLOR_PRINCIPAL])
+            fig.update_traces(marker_size=8, marker_line_width=1, marker_line_color="white")
+            # Línea de tendencia (regresión lineal) calculada con numpy, sin librerías extra.
+            if muestra[x].nunique() > 1:
+                pendiente, ordenada = np.polyfit(muestra[x], muestra[y], 1)
+                xs = np.linspace(muestra[x].min(), muestra[x].max(), 50)
+                fig.add_scatter(x=xs, y=pendiente * xs + ordenada, mode="lines", name="Tendencia",
+                                line=dict(color="#f59e0b", width=2.5, dash="dash"))
+        else:
+            fig = px.density_heatmap(muestra, x=x, y=y, nbinsx=30, nbinsy=30, color_continuous_scale=ESCALA)
+        mostrar(fig, 440)
         correlacion = muestra[x].corr(muestra[y])
-        st.caption(f"Correlación entre {x} y {y}: **{correlacion:.2f}** "
-                   "(1 = suben juntas, -1 = una sube y la otra baja, 0 = sin relación).")
+        if pd.notna(correlacion):
+            st.caption(f"Correlación entre **{x}** y **{y}**: **{_a_formato_ar(f'{correlacion:.2f}')}** "
+                       "(1 = suben juntas, -1 = una sube y la otra baja, 0 = sin relación).")
 
     elif tx == "categoricas" and ty == "numericas":
-        # Barras: total o promedio de y por cada categoría de x.
-        datos = df.assign(**{x: _agrupar_otros(df[x])})
-        resumen = datos.groupby(x, dropna=False)[y].agg(agregacion).reset_index().sort_values(y)
-        fig = px.bar(resumen, x=y, y=x, orientation="h", color_discrete_sequence=[COLOR_PRINCIPAL],
-                     text_auto=",.2~f")
-        fig.update_traces(marker_cornerradius=4, textposition="outside", cliponaxis=False)
-        _mostrar(fig, max(260, 34 * len(resumen) + 60))
+        datos = df.assign(**{x: _agrupar_otros(df[x]).fillna("(vacío)").astype(str)})
+        if tipo_grafico == "Cajas":
+            orden = datos.groupby(x)[y].median().sort_values(ascending=False).index.tolist()
+            fig = px.box(datos, x=x, y=y, color=x, category_orders={x: orden},
+                         color_discrete_sequence=PALETA, points=False)
+            fig.update_layout(showlegend=False)
+            mostrar(fig, 440)
+            st.caption("Cada caja muestra dónde está la mitad central de los valores; la línea es la mediana.")
+        elif tipo_grafico == "Treemap":
+            resumen = datos.groupby(x)[y].agg(agregacion).reset_index()
+            resumen = resumen[resumen[y] > 0]
+            fig = px.treemap(resumen, path=[x], values=y, color=y, color_continuous_scale=ESCALA)
+            fig.update_traces(texttemplate="<b>%{label}</b><br>%{value:,.4~g}", marker_cornerradius=6)
+            mostrar(fig, 440)
+        else:
+            resumen = datos.groupby(x)[y].agg(agregacion).reset_index().sort_values(y)
+            fig = px.bar(resumen, x=y, y=x, orientation="h", color_discrete_sequence=[COLOR_PRINCIPAL],
+                         text=[formato_numero(v) for v in resumen[y]])
+            fig.update_traces(marker_cornerradius=6, textposition="outside", cliponaxis=False)
+            fig.update_layout(yaxis_title=None)
+            _espacio_etiquetas(fig, resumen[y])
+            mostrar(fig, max(260, 34 * len(resumen) + 60))
 
     elif tx == "fechas" and ty == "numericas":
-        linea_temporal(df, x, y, agregacion)
+        if tipo_grafico == "Barras":
+            datos = df.dropna(subset=[x])
+            frecuencia, etiqueta = granularidad(datos[x])
+            serie = datos.groupby(pd.Grouper(key=x, freq=frecuencia))[y].agg(agregacion).reset_index()
+            fig = px.bar(serie, x=x, y=y, color_discrete_sequence=[COLOR_PRINCIPAL])
+            fig.update_traces(marker_cornerradius=4)
+            fig.update_layout(xaxis_title=f"{x} (por {etiqueta})")
+            mostrar(fig, 420)
+        else:
+            linea_temporal(df, x, y, agregacion, key="cruce_linea")
 
     elif tx == "fechas" and ty == "categoricas":
         # Una línea por categoría (máximo 7 + "Otros", para no pasarnos de 8 colores).
-        datos = df.dropna(subset=[x]).assign(**{y: _agrupar_otros(df[y], 7)})
-        frecuencia, etiqueta = _granularidad(datos[x])
+        datos = df.dropna(subset=[x]).assign(**{y: _agrupar_otros(df[y], 7).fillna("(vacío)").astype(str)})
+        frecuencia, etiqueta = granularidad(datos[x])
         serie = (datos.groupby([pd.Grouper(key=x, freq=frecuencia), y]).size()
                  .rename("Registros").reset_index())
         orden = datos[y].value_counts().index.tolist()
-        fig = px.line(serie, x=x, y="Registros", color=y, markers=True,
-                      category_orders={y: orden}, color_discrete_sequence=PALETA)
-        fig.update_traces(line_width=2, marker_size=8)
-        fig.update_layout(xaxis_title=f"{x} (por {etiqueta.lower()})", hovermode="x unified")
+        grafico = px.area if tipo_grafico == "Área apilada" else px.line
+        fig = grafico(serie, x=x, y="Registros", color=y, category_orders={y: orden},
+                      color_discrete_sequence=PALETA)
+        if tipo_grafico == "Líneas":
+            fig.update_traces(line_width=2.5, mode="lines+markers", marker_size=6)
+        fig.update_layout(xaxis_title=f"{x} (por {etiqueta})", hovermode="x unified")
         fig.update_yaxes(rangemode="tozero")
-        _mostrar(fig, 420)
+        mostrar(fig, 440)
 
     elif tx == "categoricas" and ty == "categoricas":
-        # Matriz de calor: cuántos registros hay en cada combinación (como una matriz de Power BI).
-        datos = df.assign(**{x: _agrupar_otros(df[x]), y: _agrupar_otros(df[y])})
-        tabla = pd.crosstab(datos[y], datos[x])
-        fig = px.imshow(tabla, text_auto=True, aspect="auto",
-                        color_continuous_scale=["#eaf2fc", "#257de0", "#0b3d7a"])
-        fig.update_layout(coloraxis_colorbar_title="Registros")
-        _mostrar(fig, max(300, 40 * len(tabla) + 80))
-
-    else:
-        st.info("Esta combinación no se puede graficar. Probá con columnas numéricas, categóricas o de fecha.")
+        datos = df.assign(**{x: _agrupar_otros(df[x]).fillna("(vacío)").astype(str),
+                             y: _agrupar_otros(df[y]).fillna("(vacío)").astype(str)})
+        if tipo_grafico == "Barras apiladas":
+            conteo = datos.groupby([x, y]).size().rename("Registros").reset_index()
+            fig = px.bar(conteo, x=x, y="Registros", color=y, color_discrete_sequence=PALETA)
+            fig.update_traces(marker_cornerradius=3)
+            mostrar(fig, 440)
+        elif tipo_grafico == "Treemap":
+            conteo = datos.groupby([x, y]).size().rename("Registros").reset_index()
+            fig = px.treemap(conteo, path=[x, y], values="Registros", color=x, color_discrete_sequence=PALETA)
+            fig.update_traces(marker_cornerradius=6)
+            mostrar(fig, 480)
+        else:
+            # Matriz de calor: cuántos registros hay en cada combinación (como una matriz de Power BI).
+            tabla = pd.crosstab(datos[y], datos[x])
+            fig = px.imshow(tabla, text_auto=True, aspect="auto", color_continuous_scale=ESCALA)
+            fig.update_layout(coloraxis_colorbar=dict(title="Registros", thickness=12))
+            mostrar(fig, max(300, 40 * len(tabla) + 80))
