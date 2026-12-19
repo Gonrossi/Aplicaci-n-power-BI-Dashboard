@@ -1,5 +1,5 @@
 """
-CSV Dashboard - Fase 1 (carga y resumen) + Fase 2 (tipos de columna y filtros).
+CSV Dashboard - Fase 1 (carga y resumen) + Fase 2 (tipos y filtros) + Fase 3 (dashboard).
 Ejecutar con:  streamlit run app.py
 """
 import pandas as pd
@@ -7,6 +7,8 @@ import streamlit as st
 
 from utils.columnas import clasificar_columnas, convertir_fechas
 from utils.filtros import filtros_sidebar
+from utils.graficos import (AGREGACIONES, barras_categoria, grafico_cruce, histograma,
+                            linea_temporal, tarjetas_kpi)
 
 # Configuración general de la página (título de la pestaña y ancho completo)
 st.set_page_config(page_title="CSV Dashboard", page_icon="📊", layout="wide")
@@ -69,6 +71,49 @@ col3.metric("Valores nulos", f"{int(df_filtrado.isna().sum().sum()):,}")  # = su
 if df_filtrado.empty:
     st.warning("Ningún registro cumple los filtros. Probá ampliarlos en la barra lateral.")
     st.stop()
+
+# ---- Fase 3: KPIs ----
+st.subheader("KPIs")
+tarjetas_kpi(df_filtrado, tipos["numericas"])
+
+# ---- Fase 3: gráficos automáticos ----
+st.subheader("Gráficos automáticos")
+izquierda, derecha = st.columns(2)
+
+with izquierda:
+    if tipos["categoricas"]:
+        cat = st.selectbox("Registros por categoría", tipos["categoricas"], key="graf_cat")
+        barras_categoria(df_filtrado, cat)
+
+with derecha:
+    if tipos["numericas"]:
+        num = st.selectbox("Distribución de", tipos["numericas"], key="graf_hist")
+        histograma(df_filtrado, num)
+
+if tipos["fechas"]:
+    c_fecha, c_valor, c_agg = st.columns([2, 2, 1])
+    fecha = c_fecha.selectbox("Evolución en el tiempo por", tipos["fechas"], key="graf_fecha")
+    valor = c_valor.selectbox("Valor", ["(cantidad de registros)"] + tipos["numericas"], key="graf_valor")
+    agg = c_agg.radio("Cálculo", ["Suma", "Promedio"], horizontal=True, key="graf_agg",
+                      disabled=valor == "(cantidad de registros)")
+    linea_temporal(df_filtrado, fecha, None if valor.startswith("(") else valor, AGREGACIONES[agg])
+
+# ---- Fase 3: cruce de dos columnas ----
+st.subheader("Cruzá dos columnas")
+graficables = tipos["categoricas"] + tipos["fechas"] + tipos["numericas"]
+if len(graficables) >= 2:
+    c_x, c_y, c_agg2 = st.columns([2, 2, 1])
+    eje_x = c_x.selectbox("Columna 1", graficables, index=0, key="cruce_x")
+    opciones_y = [c for c in graficables if c != eje_x]
+    # Por defecto proponemos categoría × primer número (ej. región × cantidad)
+    sugerida = next((c for c in tipos["numericas"] if c != eje_x), opciones_y[0])
+    eje_y = c_y.selectbox("Columna 2", opciones_y, index=opciones_y.index(sugerida), key="cruce_y")
+    agg2 = c_agg2.selectbox("Cálculo", list(AGREGACIONES), key="cruce_agg")
+    grafico_cruce(df_filtrado, eje_x, eje_y, tipos, AGREGACIONES[agg2])
+else:
+    st.info("Se necesitan al menos dos columnas numéricas, categóricas o de fecha para cruzar.")
+
+st.divider()
 
 # ---- Vista previa ----
 st.subheader("Vista previa")
