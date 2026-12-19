@@ -1,5 +1,42 @@
+# Tema visual de la app (se aplica a toda la interfaz, sin CSS a mano).
 [theme]
-primaryColor = "#257de0"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Plus Jakarta Sans:https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+headingFontWeights = [800, 700, 700, 600, 600, 600]
+baseRadius = "0.75rem"
+buttonRadius = "full"
+showWidgetBorder = true
+chartCategoricalColors = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#f97316", "#a855f7"]
+
+[theme.light]
+primaryColor = "#4f46e5"
+backgroundColor = "#f8fafc"
+secondaryBackgroundColor = "#eef2ff"
+textColor = "#0f172a"
+borderColor = "#e2e8f0"
+
+[theme.light.sidebar]
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f1f5f9"
+
+[theme.dark]
+primaryColor = "#6366f1"
+backgroundColor = "#0b1020"
+secondaryBackgroundColor = "#161c31"
+textColor = "#e2e8f0"
+borderColor = "#253049"
+
+[theme.dark.sidebar]
+backgroundColor = "#111729"
+secondaryBackgroundColor = "#1b2238"
 
 [server]
-maxUploadSize = 200  # MB
+# Límite de subida. En Streamlit Community Cloud la app tiene poca memoria:
+# 100 MB de CSV ya ocupan varias veces eso una vez cargados en Pandas.
+maxUploadSize = 100  # MB
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

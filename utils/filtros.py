@@ -6,50 +6,83 @@ no hay que arrastrar cada campo a mano.
 import pandas as pd
 import streamlit as st
 
+VACIO = "(vacío)"  # opción para filtrar las filas sin valor en una categoría
+PREFIJOS = ("cat_", "num_", "fecha_")
 
-def filtros_sidebar(df: pd.DataFrame, tipos: dict[str, list[str]]) -> pd.DataFrame:
-    """Dibuja un filtro por columna en la sidebar y devuelve el DataFrame filtrado."""
-    st.sidebar.header("🔎 Filtros")
+
+def limpiar_filtros(prefijo: str):
+    """Callback del botón 'Limpiar filtros': borra el estado de todos los filtros."""
+    for clave in list(st.session_state):
+        if clave.startswith(tuple(f"{prefijo}{p}" for p in PREFIJOS)):
+            del st.session_state[clave]
+
+
+def _sugeridas(tipos: dict[str, list[str]]) -> list[str]:
+    """Filtros que se muestran de entrada: fechas y hasta 4 categorías."""
+    return tipos["fechas"][:1] + tipos["categoricas"][:4]
+
+
+def filtros_sidebar(df: pd.DataFrame, tipos: dict[str, list[str]], prefijo: str) -> tuple[pd.DataFrame, int]:
+    """Dibuja los filtros en la sidebar. Devuelve el DataFrame filtrado y cuántos filtros hay activos.
+
+    `prefijo` identifica al archivo: así, si cambiás de CSV, no quedan filtros viejos colgados.
+    """
+    filtrables = tipos["fechas"] + tipos["categoricas"] + tipos["numericas"]
     mascara = pd.Series(True, index=df.index)  # empieza "todo seleccionado"
+    activos = 0
 
-    # --- Categóricas: selector múltiple (vacío = sin filtro) ---
-    for col in tipos["categoricas"]:
-        opciones = sorted(df[col].dropna().unique().tolist(), key=str)
-        elegidos = st.sidebar.multiselect(col, opciones, key=f"cat_{col}")
-        if elegidos:
-            mascara &= df[col].isin(elegidos)
+    with st.sidebar:
+        encabezado = st.container()
+        elegidas = st.multiselect(
+            "Filtrar por", filtrables, default=_sugeridas(tipos), key=f"{prefijo}columnas_filtro",
+            placeholder="Elegí columnas para filtrar",
+            help="Como el panel de filtros de Power BI: sumá solo las columnas que te interesan.")
 
-    # --- Numéricas: rango con slider ---
-    for col in tipos["numericas"]:
-        minimo, maximo = df[col].min(), df[col].max()
-        if pd.isna(minimo) or minimo == maximo:
-            continue  # columna vacía o con un solo valor: no tiene sentido filtrar
-        entero = pd.api.types.is_integer_dtype(df[col])
-        desde, hasta = st.sidebar.slider(
-            col,
-            min_value=int(minimo) if entero else float(minimo),
-            max_value=int(maximo) if entero else float(maximo),
-            value=(int(minimo), int(maximo)) if entero else (float(minimo), float(maximo)),
-            key=f"num_{col}",
-        )
-        if (desde, hasta) != (minimo, maximo):
-            mascara &= df[col].between(desde, hasta)
+        for col in elegidas:
+            serie = df[col]
+            # --- Categóricas: selector múltiple (vacío = sin filtro) ---
+            if col in tipos["categoricas"]:
+                opciones = sorted(serie.dropna().unique().tolist(), key=str)
+                if serie.isna().any():
+                    opciones.append(VACIO)
+                elegidos = st.multiselect(col, opciones, key=f"{prefijo}cat_{col}", placeholder="Todos")
+                if elegidos:
+                    activos += 1
+                    mascara &= serie.isin(elegidos) | (serie.isna() if VACIO in elegidos else False)
 
-    # --- Fechas: rango de fechas ---
-    for col in tipos["fechas"]:
-        minimo, maximo = df[col].min(), df[col].max()
-        if pd.isna(minimo):
-            continue
-        rango = st.sidebar.date_input(
-            col,
-            value=(minimo.date(), maximo.date()),
-            min_value=minimo.date(),
-            max_value=maximo.date(),
-            key=f"fecha_{col}",
-        )
-        if isinstance(rango, tuple) and len(rango) == 2:  # mientras elegís, puede venir 1 sola fecha
-            desde, hasta = pd.Timestamp(rango[0]), pd.Timestamp(rango[1]) + pd.Timedelta(days=1)
-            if (rango[0], rango[1]) != (minimo.date(), maximo.date()):
-                mascara &= (df[col] >= desde) & (df[col] < hasta)
+            # --- Numéricas: rango con slider ---
+            elif col in tipos["numericas"]:
+                minimo, maximo = serie.min(), serie.max()
+                if pd.isna(minimo) or minimo == maximo:
+                    st.caption(f"**{col}**: tiene un único valor, no hay nada para filtrar.")
+                    continue
+                entero = pd.api.types.is_integer_dtype(serie)
+                conv = int if entero else float
+                desde, hasta = st.slider(col, min_value=conv(minimo), max_value=conv(maximo),
+                                         value=(conv(minimo), conv(maximo)), key=f"{prefijo}num_{col}")
+                if desde > conv(minimo) or hasta < conv(maximo):
+                    activos += 1
+                    mascara &= serie.between(desde, hasta)
 
-    return df[mascara]
+            # --- Fechas: rango de fechas ---
+            elif col in tipos["fechas"]:
+                minimo, maximo = serie.min(), serie.max()
+                if pd.isna(minimo):
+                    continue
+                rango = st.date_input(col, value=(minimo.date(), maximo.date()), min_value=minimo.date(),
+                                      max_value=maximo.date(), key=f"{prefijo}fecha_{col}", format="DD/MM/YYYY")
+                # Mientras elegís, el widget puede devolver una sola fecha: esperamos a tener las dos.
+                if isinstance(rango, tuple) and len(rango) == 2 and rango != (minimo.date(), maximo.date()):
+                    activos += 1
+                    desde, hasta = pd.Timestamp(rango[0]), pd.Timestamp(rango[1]) + pd.Timedelta(days=1)
+                    mascara &= (serie >= desde) & (serie < hasta)
+
+        with encabezado:
+            izquierda, derecha = st.columns([3, 2], vertical_alignment="center")
+            izquierda.markdown("#### :material/filter_alt: Filtros")
+            if activos:
+                derecha.badge(f"{activos} activo{'s' if activos > 1 else ''}", color="primary")
+            st.button("Limpiar filtros", icon=":material/filter_alt_off:", on_click=limpiar_filtros,
+                      args=(prefijo,), disabled=activos == 0, width="stretch", key=f"{prefijo}limpiar")
+
+    return df[mascara], activos
