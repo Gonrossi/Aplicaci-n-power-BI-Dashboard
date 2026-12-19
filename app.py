@@ -12,13 +12,13 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from utils import calidad, hallazgos
+from utils import calidad, estilo, hallazgos
 from utils.carga import EXTENSIONES, ErrorDeCarga, leer_archivo
 from utils.columnas import COLOR_TIPO, ICONO_TIPO, NOMBRE_TIPO, clasificar_columnas, tipo_de
 from utils.exportar import FORMATOS, a_csv, a_excel, resumen_columnas
 from utils.filtros import filtros_sidebar
 from utils.graficos import (AGREGACIONES, SIN_VALOR, barras_categoria, formato_numero, formato_pct,
-                            grafico_cruce, histograma, linea_temporal, mapa_correlaciones, ordenar_cruce,
+                            dona_categoria, grafico_cruce, histograma, linea_temporal, mapa_correlaciones, ordenar_cruce,
                             sugerir_promedios, tarjetas_kpi, tipos_de_grafico)
 from utils.hallazgos import md
 
@@ -27,22 +27,7 @@ EJEMPLO = RAIZ / "data" / "ventas_ejemplo.csv"
 
 st.set_page_config(page_title="CSV Dashboard", page_icon=":material/insights:", layout="wide")
 
-# Un poco de CSS solo para lo que el tema no cubre: el encabezado con degradé.
-# Es contenido fijo (nunca datos del usuario), por eso es seguro usar HTML.
-st.html("""
-<style>
-.hero {background: linear-gradient(120deg, #4f46e5 0%, #7c3aed 55%, #db2777 100%);
-       border-radius: 1.25rem; padding: 2.2rem 2.4rem; color: #fff; margin-bottom: .5rem;
-       box-shadow: 0 18px 40px -18px rgba(79,70,229,.55);}
-.hero h1 {color: #fff; margin: 0 0 .35rem 0; font-size: 2.3rem; line-height: 1.15;}
-.hero p {color: rgba(255,255,255,.88); margin: 0; font-size: 1.05rem; max-width: 46rem;}
-.hero .chip {display: inline-block; background: rgba(255,255,255,.18); border: 1px solid rgba(255,255,255,.28);
-             padding: .2rem .7rem; border-radius: 999px; font-size: .8rem; margin-bottom: .9rem;}
-.paso {font-size: 2rem; line-height: 1;}
-[data-testid="stMetric"] {transition: transform .15s ease, box-shadow .15s ease;}
-[data-testid="stMetric"]:hover {transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(79,70,229,.45);}
-</style>
-""")
+estilo.aplicar()  # CSS propio: degradés, tarjetas y pestañas (ver utils/estilo.py)
 
 
 @st.cache_data(show_spinner="Leyendo el archivo…", max_entries=5)
@@ -75,7 +60,7 @@ def usar_ejemplo():
 
 # ================================================================ Barra lateral: carga
 with st.sidebar:
-    st.markdown("## :material/insights: CSV Dashboard")
+    estilo.marca()
     archivo = st.file_uploader("Subí tu archivo", type=EXTENSIONES,
                                help="CSV con cualquier separador (, ; tab |), Excel o Parquet.")
     st.toggle("Usar datos de ejemplo", key="usar_ejemplo",
@@ -87,26 +72,18 @@ elif st.session_state.usar_ejemplo:
     contenido, nombre = EJEMPLO.read_bytes(), EJEMPLO.name
 else:
     # ============================================================ Pantalla de bienvenida
-    st.html("""
-    <div class="hero">
-      <span class="chip">Streamlit · Pandas · Plotly</span>
-      <h1>Tu dashboard, a partir de cualquier CSV</h1>
-      <p>Subí un archivo y en segundos tenés KPIs, gráficos interactivos, filtros, hallazgos automáticos
-         y un control de calidad de datos. Sin Power BI, sin DAX, sin configurar nada.</p>
-    </div>
-    """)
-    st.space("small")
-    pasos = [(":material/upload_file:", "1. Subí", "CSV, Excel o Parquet. Detecta solo el separador, "
-              "el encoding, los números con coma y las fechas."),
-             (":material/auto_awesome:", "2. Explorá", "KPIs con tendencia, gráficos que se arman solos, "
-              "cruces entre columnas y hallazgos en lenguaje natural."),
-             (":material/download:", "3. Exportá", "Descargá los datos filtrados y el resumen en Excel o CSV, "
-              "listos para seguir trabajando.")]
-    for col, (icono, titulo, texto) in zip(st.columns(3), pasos):
-        with col.container(border=True, height="stretch"):
-            st.markdown(f"### {icono} {titulo}")
-            st.caption(texto)
-    st.space("small")
+    estilo.bienvenida()
+    st.space("medium")
+    pasos = [("📂", "Subí tu archivo", "CSV, Excel o Parquet. Detecta solo el separador, el encoding, "
+              "los números con coma y las fechas."),
+             ("✨", "Explorá al instante", "KPIs con tendencia, gráficos que se arman solos, cruces entre "
+              "columnas y hallazgos en lenguaje natural."),
+             ("⬇️", "Exportá", "Descargá los datos filtrados y un reporte en Excel o CSV, listos para seguir "
+              "trabajando.")]
+    for i, (col, (icono, titulo, texto)) in enumerate(zip(st.columns(3), pasos)):
+        with col:
+            estilo.paso(icono, titulo, texto, i)
+    st.space("medium")
     _, centro, _ = st.columns([1, 2, 1])
     centro.button("Probar con datos de ejemplo", icon=":material/rocket_launch:", type="primary",
                   width="stretch", on_click=usar_ejemplo)
@@ -132,28 +109,25 @@ for aviso in resultado.avisos:
     st.toast(aviso, icon=":material/info:")
 
 # ================================================================ Encabezado
-titulo, insignias = st.columns([3, 2], vertical_alignment="bottom")
-with titulo:
-    st.title("Dashboard")
-    st.caption(f":material/description: {md(nombre)}")
-with insignias, st.container(horizontal=True, horizontal_alignment="right"):
-    st.badge(f"{formato_numero(len(df))} filas", icon=":material/table_rows:", color="gray")
-    st.badge(f"{df.shape[1]} columnas", icon=":material/view_column:", color="gray")
-    if filtros_activos:
-        st.badge(f"{filtros_activos} filtro{'s' if filtros_activos > 1 else ''}", icon=":material/filter_alt:",
-                 color="primary")
+chips = [f"{formato_numero(len(df))} filas", f"{df.shape[1]} columnas",
+         f"{len(tipos['numericas'])} numéricas · {len(tipos['categoricas'])} categóricas · {len(tipos['fechas'])} fechas"]
+if filtros_activos:
+    chips.append(f"🔎 {filtros_activos} filtro{'s' if filtros_activos > 1 else ''} activo{'s' if filtros_activos > 1 else ''}")
+estilo.encabezado(nombre, chips)
+st.space("small")
 
-c1, c2, c3, c4 = st.columns(4)
-c1.metric("Registros", formato_numero(len(df_filtrado)), border=True, height="stretch",
-          delta=f"-{formato_numero(len(df) - len(df_filtrado))} por filtros" if len(df_filtrado) < len(df) else None,
-          delta_color="off")
-c2.metric("% del total", formato_pct(len(df_filtrado) / len(df)), border=True, height="stretch")
-c3.metric("Valores vacíos", formato_numero(int(df_filtrado.isna().sum().sum())), border=True, height="stretch",
-          help="Cantidad de celdas sin dato en los registros filtrados.")
-c4.metric("Calidad de datos", f"{puntaje}/100", border=True, height="stretch",
-          delta="Buena" if puntaje >= 85 else "Regular" if puntaje >= 65 else "Baja",
-          delta_color="normal" if puntaje >= 85 else "off" if puntaje >= 65 else "inverse",
-          delta_arrow="off", help="Mirá el detalle en la pestaña Calidad.")
+with st.container(key="top"):
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Registros", formato_numero(len(df_filtrado)), height="stretch",
+              delta=f"-{formato_numero(len(df) - len(df_filtrado))} por filtros" if len(df_filtrado) < len(df) else None,
+              delta_color="off")
+    c2.metric("% del total", formato_pct(len(df_filtrado) / len(df)), height="stretch")
+    c3.metric("Valores vacíos", formato_numero(int(df_filtrado.isna().sum().sum())), height="stretch",
+              help="Cantidad de celdas sin dato en los registros filtrados.")
+    c4.metric("Calidad de datos", f"{puntaje}/100", height="stretch",
+              delta="Buena" if puntaje >= 85 else "Regular" if puntaje >= 65 else "Baja",
+              delta_color="normal" if puntaje >= 85 else "off" if puntaje >= 65 else "inverse",
+              delta_arrow="off", help="Mirá el detalle en la pestaña Calidad.")
 
 if df_filtrado.empty:
     st.warning("Ningún registro cumple los filtros. Probá ampliarlos o tocá **Limpiar filtros**.",
@@ -184,15 +158,20 @@ with tab_resumen:
     except Exception:  # los hallazgos son un extra: si una regla falla con datos raros, no frenan la app
         lista = []
     if lista:
-        with st.container(border=True):
-            st.markdown("##### :material/auto_awesome: Hallazgos principales")
-            for icono, frase in lista:
-                st.markdown(f"{icono} {frase}")
+        st.markdown("##### :material/auto_awesome: Hallazgos principales")
+        for inicio in range(0, len(lista), 3):  # filas de 3 tarjetas de igual alto
+            for i, columna in enumerate(st.columns(3), start=inicio):
+                if i < len(lista):
+                    icono, frase = lista[i]
+                    with columna, st.container(key=f"hallazgo_{i}", height="stretch"):
+                        st.markdown(f"{icono} {frase}")
+        st.space("small")
 
-    tarjetas_kpi(df_filtrado, kpis, como_promedio, col_fecha)
+    with st.container(key="kpis"):
+        tarjetas_kpi(df_filtrado, kpis, como_promedio, col_fecha)
 
     if col_fecha:
-        with st.container(border=True):
+        with st.container(key="card_1"):
             st.markdown("##### :material/show_chart: Evolución en el tiempo")
             c_fecha, c_valor, c_agg = st.columns([2, 2, 1])
             fecha = c_fecha.selectbox("Fecha", tipos["fechas"], key=f"{prefijo}graf_fecha")
@@ -201,33 +180,36 @@ with tab_resumen:
             agg = c_agg.selectbox("Cálculo", ["Suma", "Promedio"], key=f"{prefijo}graf_agg", disabled=valor == SIN_VALOR)
             linea_temporal(df_filtrado, fecha, None if valor == SIN_VALOR else valor, AGREGACIONES[agg])
 
-    izquierda, derecha = st.columns(2)
-    with izquierda:
-        if tipos["categoricas"]:
-            with st.container(border=True, height="stretch"):
-                st.markdown("##### :material/bar_chart: Ranking por categoría")
-                c_cat, c_med = st.columns(2)
-                cat = c_cat.selectbox("Categoría", tipos["categoricas"], key=f"{prefijo}graf_cat")
-                medida = c_med.selectbox("Medida", [SIN_VALOR] + tipos["numericas"], key=f"{prefijo}graf_cat_valor",
-                                         index=1 + tipos["numericas"].index(principal) if principal else 0)
-                c_top, c_agg_cat = st.columns([3, 2], vertical_alignment="bottom")
-                top = c_top.segmented_control("Mostrar", [5, 10, 20], default=10, key=f"{prefijo}graf_top",
-                                              format_func=lambda n: f"Top {n}", required=True)
-                agg_cat = c_agg_cat.selectbox("Cálculo", ["Suma", "Promedio"], key=f"{prefijo}graf_cat_agg",
-                                              disabled=medida == SIN_VALOR, label_visibility="collapsed")
+    if tipos["categoricas"]:
+        with st.container(key="card_2"):
+            st.markdown("##### :material/bar_chart: Ranking y participación por categoría")
+            c_cat, c_med, c_agg_cat, c_top = st.columns([2, 2, 1, 2], vertical_alignment="bottom")
+            cat = c_cat.selectbox("Categoría", tipos["categoricas"], key=f"{prefijo}graf_cat")
+            medida = c_med.selectbox("Medida", [SIN_VALOR] + tipos["numericas"], key=f"{prefijo}graf_cat_valor",
+                                     index=1 + tipos["numericas"].index(principal) if principal else 0)
+            agg_cat = c_agg_cat.selectbox("Cálculo", ["Suma", "Promedio"], key=f"{prefijo}graf_cat_agg",
+                                          disabled=medida == SIN_VALOR)
+            top = c_top.segmented_control("Mostrar", [5, 10, 20], default=10, key=f"{prefijo}graf_top",
+                                          format_func=lambda n: f"Top {n}", required=True)
+            barras, dona = st.columns([3, 2])
+            with barras:
                 barras_categoria(df_filtrado, cat, medida, AGREGACIONES[agg_cat], top)
-    with derecha:
-        if tipos["numericas"]:
-            with st.container(border=True, height="stretch"):
-                st.markdown("##### :material/equalizer: Distribución")
-                num = st.selectbox("Columna", tipos["numericas"], key=f"{prefijo}graf_hist")
-                histograma(df_filtrado, num)
+            with dona:
+                dona_categoria(df_filtrado, cat, None if medida == SIN_VALOR or agg_cat == "Promedio" else medida)
+
+    if tipos["numericas"]:
+        with st.container(key="card_3"):
+            cabecera, selector = st.columns([3, 2], vertical_alignment="bottom")
+            cabecera.markdown("##### :material/equalizer: Distribución de valores")
+            num = selector.selectbox("Columna", tipos["numericas"], key=f"{prefijo}graf_hist",
+                                     index=tipos["numericas"].index(principal) if principal else 0)
+            histograma(df_filtrado, num)
 
 # ================================================================ Cruce de columnas
 with tab_cruce:
     graficables = tipos["categoricas"] + tipos["fechas"] + tipos["numericas"]
     if len(graficables) >= 2:
-        with st.container(border=True):
+        with st.container(key="card_4"):
             st.markdown("##### :material/compare_arrows: Cruzá dos columnas")
             st.caption("Elegí dos columnas y la app elige sola el gráfico adecuado (como arrastrar dos campos "
                        "a un visual de Power BI).")
@@ -247,7 +229,7 @@ with tab_cruce:
         st.info("Se necesitan al menos dos columnas numéricas, categóricas o de fecha para cruzar.")
 
     if len(tipos["numericas"]) >= 2:
-        with st.container(border=True):
+        with st.container(key="card_5"):
             st.markdown("##### :material/hub: Mapa de correlaciones")
             st.caption("Qué tan relacionadas están las columnas numéricas entre sí: 1 = suben juntas, "
                        "-1 = una sube y la otra baja, 0 = sin relación.")
@@ -260,7 +242,7 @@ with tab_cruce:
 # ================================================================ Calidad de datos
 with tab_calidad:
     izquierda, derecha = st.columns([1, 2])
-    with izquierda, st.container(border=True):
+    with izquierda, st.container(key="card_6"):
         st.markdown("##### :material/verified: Puntaje de calidad")
         st.markdown(f"# {puntaje}/100")
         st.progress(puntaje / 100)
@@ -309,7 +291,7 @@ def detalle_columna(col: str):
 
 
 with tab_datos:
-    with st.container(border=True):
+    with st.container(key="card_7"):
         st.markdown("##### :material/category: Columnas detectadas")
         st.caption("Tocá una columna para ver su detalle.")
         with st.container(horizontal=True):
@@ -320,7 +302,7 @@ with tab_datos:
                     detalle_columna(col)
         st.caption("  ".join(f"{ICONO_TIPO[t]} {NOMBRE_TIPO[t]}: {len(tipos[t])}" for t in tipos))
 
-    with st.container(border=True):
+    with st.container(key="card_8"):
         cabecera, control = st.columns([3, 1], vertical_alignment="bottom")
         cabecera.markdown("##### :material/table_view: Vista previa")
         n_filas = control.selectbox("Filas", [10, 50, 100, 500], key=f"{prefijo}n_filas")
@@ -328,7 +310,7 @@ with tab_datos:
         configuracion |= {c: st.column_config.NumberColumn(c, format="localized") for c in tipos["numericas"]}
         st.dataframe(df_filtrado.head(n_filas), width="stretch", hide_index=True, column_config=configuracion)
 
-    with st.container(border=True):
+    with st.container(key="card_9"):
         st.markdown("##### :material/summarize: Resumen por columna")
         resumen = resumen_columnas(df_filtrado, tipos)
         st.dataframe(resumen, width="stretch", hide_index=True, column_config={
@@ -369,8 +351,8 @@ with tab_export:
         (":material/folder_zip: Reporte completo (Excel)", "Datos, resumen y alertas de calidad en 3 hojas",
          _completo, f"{base}_reporte.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
     ]
-    for contenedor, (titulo_t, detalle, generar, archivo_salida, tipo_mime) in zip(st.columns(3), tarjetas):
-        with contenedor.container(border=True, height="stretch"):
+    for i, (contenedor, (titulo_t, detalle, generar, archivo_salida, tipo_mime)) in enumerate(zip(st.columns(3), tarjetas)):
+        with contenedor.container(key=f"card_export_{i}", height="stretch"):
             st.markdown(f"**{titulo_t}**")
             st.caption(detalle)
             st.download_button("Descargar", generar, file_name=archivo_salida, mime=tipo_mime,

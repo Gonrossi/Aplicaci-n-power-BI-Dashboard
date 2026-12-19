@@ -60,14 +60,28 @@ def formato_pct(valor: float, decimales: int = 0) -> str:
 
 def _estilo(fig, alto: int = 360):
     """Estilo común: plantilla propia, sin título interno, márgenes chicos."""
-    fig.update_layout(template="dashboard", height=alto, margin=dict(l=8, r=8, t=8, b=8),
-                      legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None))
+    fig.update_layout(template="dashboard", height=alto, margin=dict(l=8, r=8, t=8, b=8))
+    if fig.layout.legend.orientation is None:  # leyenda arriba, salvo que el gráfico ya elija otra
+        fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None))
     return fig
 
 
 def mostrar(fig, alto: int = 360, key: str | None = None):
     st.plotly_chart(_estilo(fig, alto), width="stretch", theme=None, key=key,
                     config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]})
+
+
+def _degrade_barras(n: int) -> list[str]:
+    """Colores de índigo claro (barra más chica) a violeta/rosa intenso (barra más grande)."""
+    inicio, fin = np.array([165, 180, 252]), np.array([139, 92, 246])
+    if n <= 1:
+        return ["#8b5cf6"]
+    colores = []
+    for i in range(n):
+        r, g, b = (inicio + (fin - inicio) * i / (n - 1)).astype(int)
+        colores.append(f"rgb({r},{g},{b})")
+    colores[-1] = "#ec4899"  # la más alta se destaca en rosa
+    return colores
 
 
 def _agrupar_otros(serie: pd.Series, n: int = MAX_BARRAS) -> pd.Series:
@@ -148,7 +162,7 @@ def tarjetas_kpi(df: pd.DataFrame, columnas: list[str], como_promedio: list[str]
                             delta = "+" + delta
             contenedor.metric(
                 f"{'Promedio' if promedio else 'Total'} · {col}", formato_numero(valor),
-                delta=delta, border=True, chart_data=tendencia, chart_type="area",
+                delta=delta, chart_data=tendencia, chart_type="area",
                 delta_description=f"vs. {etiqueta_periodo} anterior" if delta else None,
                 help=f"Mín: {formato_numero(df[col].min())} · Máx: {formato_numero(df[col].max())} · "
                      f"Promedio: {formato_numero(df[col].mean())}")
@@ -169,13 +183,32 @@ def barras_categoria(df: pd.DataFrame, col: str, valor: str = SIN_VALOR, agregac
     resumen[col] = resumen[col].astype(str)
     etiquetas = [formato_numero(v) for v in resumen[eje]]
     # Resaltamos la barra más alta y las demás quedan en un tono más suave.
-    colores = [COLOR_PRINCIPAL if i == len(resumen) - 1 else "#a5b4fc" for i in range(len(resumen))]
+    colores = _degrade_barras(len(resumen))
     fig = go.Figure(go.Bar(x=resumen[eje], y=resumen[col], orientation="h", marker_color=colores,
                            marker_cornerradius=6, text=etiquetas, textposition="outside",
                            cliponaxis=False, hovertemplate="%{y}: %{x:,.2f}<extra></extra>"))
     fig.update_layout(yaxis_title=None, xaxis_title=eje, xaxis_showticklabels=False)
     _espacio_etiquetas(fig, resumen[eje])
     mostrar(fig, alto=max(240, 34 * len(resumen) + 60))
+
+
+def dona_categoria(df: pd.DataFrame, col: str, valor: str | None = None, top: int = 6):
+    """Participación de cada categoría en el total (o en la cantidad de registros), como un gráfico de anillo."""
+    datos = df.assign(**{col: _agrupar_otros(df[col], top).fillna("(vacío)").astype(str)})
+    serie = datos.groupby(col)[valor].sum() if valor else datos[col].value_counts()
+    serie = serie[serie > 0].sort_values(ascending=False)
+    if serie.empty:
+        st.info("No hay valores positivos para repartir.")
+        return
+    fig = go.Figure(go.Pie(labels=serie.index, values=serie.values, hole=0.62, sort=False,
+                           marker=dict(colors=PALETA, line=dict(color="rgba(255,255,255,0.9)", width=2)),
+                           textinfo="percent", textfont=dict(color="white", size=12),
+                           hovertemplate="%{label}: %{value:,.2f} (%{percent})<extra></extra>"))
+    fig.add_annotation(text=f"<b>{formato_numero(serie.sum())}</b><br><span style='font-size:12px'>"
+                            f"{valor if valor else 'registros'}</span>",
+                       showarrow=False, font=dict(size=20, color=COLOR_PRINCIPAL))
+    fig.update_layout(legend=dict(orientation="h", yanchor="top", y=-0.02, x=0.5, xanchor="center"))
+    mostrar(fig, alto=380)
 
 
 def histograma(df: pd.DataFrame, col: str):
@@ -195,8 +228,9 @@ def histograma(df: pd.DataFrame, col: str):
         bins = min(30, max(5, int(np.sqrt(valores.size))))
     conteos, bordes = np.histogram(valores, bins=bins)
     centros = (bordes[:-1] + bordes[1:]) / 2
-    fig = go.Figure(go.Bar(x=centros, y=conteos, width=np.diff(bordes) * 0.94, marker_color=COLOR_PRINCIPAL,
-                           marker_cornerradius=4, customdata=np.stack([bordes[:-1], bordes[1:]], axis=1),
+    fig = go.Figure(go.Bar(x=centros, y=conteos, width=np.diff(bordes) * 0.94,
+                           marker=dict(color=conteos, colorscale=[[0, "#c7d2fe"], [0.5, "#818cf8"], [1, "#7c3aed"]],
+                                       cornerradius=4), customdata=np.stack([bordes[:-1], bordes[1:]], axis=1),
                            hovertemplate="%{customdata[0]:,.2f} a %{customdata[1]:,.2f}: %{y} registros<extra></extra>"))
     mediana = float(np.median(valores))
     fig.add_vline(x=mediana, line_dash="dot", line_color="#f59e0b",
@@ -224,7 +258,9 @@ def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agre
         x=serie[col_fecha], y=serie[y], mode="lines+markers", line=dict(width=2.5, color=COLOR_PRINCIPAL, shape="spline",
                                                                         smoothing=0.6),
         marker=dict(size=7, color=COLOR_PRINCIPAL, line=dict(width=2, color="white")),
-        fill="tozeroy" if area else None, fillcolor="rgba(99,102,241,0.12)", name=y))
+        fill="tozeroy" if area else None, name=y,
+        fillgradient=dict(type="vertical", colorscale=[[0, "rgba(236,72,153,0.0)"], [0.5, "rgba(139,92,246,0.12)"],
+                                                         [1, "rgba(99,102,241,0.38)"]]) if area else None))
     # Marcamos el pico para que salte a la vista.
     if len(serie) > 2 and serie[y].notna().any():
         pico = serie.loc[serie[y].idxmax()]
@@ -328,9 +364,9 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
             mostrar(fig, 440)
         else:
             resumen = datos.groupby(x)[y].agg(agregacion).reset_index().sort_values(y)
-            fig = px.bar(resumen, x=y, y=x, orientation="h", color_discrete_sequence=[COLOR_PRINCIPAL],
-                         text=[formato_numero(v) for v in resumen[y]])
-            fig.update_traces(marker_cornerradius=6, textposition="outside", cliponaxis=False)
+            fig = px.bar(resumen, x=y, y=x, orientation="h", text=[formato_numero(v) for v in resumen[y]])
+            fig.update_traces(marker_cornerradius=6, textposition="outside", cliponaxis=False,
+                              marker_color=_degrade_barras(len(resumen)))
             fig.update_layout(yaxis_title=None)
             _espacio_etiquetas(fig, resumen[y])
             mostrar(fig, max(260, 34 * len(resumen) + 60))
