@@ -66,9 +66,25 @@ def _estilo(fig, alto: int = 360):
     return fig
 
 
-def mostrar(fig, alto: int = 360, key: str | None = None):
-    st.plotly_chart(_estilo(fig, alto), width="stretch", theme=None, key=key,
-                    config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]})
+def seccion(titulo: str | None):
+    """Marca a qué sección pertenecen los próximos gráficos (para armar el reporte HTML)."""
+    st.session_state["_seccion"] = titulo
+
+
+def mostrar(fig, alto: int = 360, key: str | None = None, al_seleccionar=None):
+    """Dibuja el gráfico con el estilo común y lo guarda para el reporte descargable.
+
+    Con `al_seleccionar` el gráfico se vuelve clickeable: tocar una barra dispara esa función
+    (así armamos el filtrado cruzado, como cuando hacés clic en un visual de Power BI).
+    """
+    _estilo(fig, alto)
+    reporte = st.session_state.get("_reporte")
+    if reporte is not None and st.session_state.get("_seccion"):
+        reporte.append((st.session_state["_seccion"], fig))
+        st.session_state["_seccion"] = None  # un gráfico por sección
+    extra = {"on_select": al_seleccionar, "selection_mode": "points"} if al_seleccionar else {}
+    st.plotly_chart(fig, width="stretch", theme=None, key=key,
+                    config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]}, **extra)
 
 
 def _degrade_barras(n: int) -> list[str]:
@@ -141,9 +157,10 @@ def tarjetas_kpi(df: pd.DataFrame, columnas: list[str], como_promedio: list[str]
     Total = SUM(Tabla[col]), Promedio = AVERAGE(Tabla[col]) y la variación es el
     clásico "vs. mes anterior" que en DAX se arma con DATEADD.
     """
+    resultado: list[tuple[str, str, str | None]] = []
     if not columnas:
         st.info("No hay columnas numéricas para calcular KPIs.", icon=":material/info:")
-        return
+        return resultado
     etiqueta_periodo = granularidad(df[col_fecha].dropna())[1] if col_fecha and df[col_fecha].notna().any() else None
     for inicio in range(0, len(columnas), por_fila):
         filas = st.columns(por_fila)
@@ -166,11 +183,14 @@ def tarjetas_kpi(df: pd.DataFrame, columnas: list[str], como_promedio: list[str]
                 delta_description=f"vs. {etiqueta_periodo} anterior" if delta else None,
                 help=f"Mín: {formato_numero(df[col].min())} · Máx: {formato_numero(df[col].max())} · "
                      f"Promedio: {formato_numero(df[col].mean())}")
+            resultado.append((f"{'Promedio' if promedio else 'Total'} · {col}", formato_numero(valor),
+                              f"{delta} vs. {etiqueta_periodo} anterior" if delta else None))
+    return resultado
 
 
 # ---------------------------------------------------------------- Gráficos automáticos
 def barras_categoria(df: pd.DataFrame, col: str, valor: str = SIN_VALOR, agregacion: str = "sum",
-                     top: int = MAX_BARRAS):
+                     top: int = MAX_BARRAS, key: str | None = None, al_seleccionar=None):
     """Ranking de categorías: cantidad de registros, o suma/promedio de una columna numérica."""
     datos = df.assign(**{col: _agrupar_otros(df[col], top).fillna("(vacío)")})
     if valor == SIN_VALOR:
@@ -189,7 +209,7 @@ def barras_categoria(df: pd.DataFrame, col: str, valor: str = SIN_VALOR, agregac
                            cliponaxis=False, hovertemplate="%{y}: %{x:,.2f}<extra></extra>"))
     fig.update_layout(yaxis_title=None, xaxis_title=eje, xaxis_showticklabels=False)
     _espacio_etiquetas(fig, resumen[eje])
-    mostrar(fig, alto=max(240, 34 * len(resumen) + 60))
+    mostrar(fig, alto=max(240, 34 * len(resumen) + 60), key=key, al_seleccionar=al_seleccionar)
 
 
 def dona_categoria(df: pd.DataFrame, col: str, valor: str | None = None, top: int = 6):
@@ -240,12 +260,19 @@ def histograma(df: pd.DataFrame, col: str):
 
 
 def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agregacion: str = "sum",
-                   area: bool = True, key: str | None = None):
-    """Evolución en el tiempo. Sin columna de valor, cuenta registros."""
+                   area: bool = True, key: str | None = None, pronostico: int = 0,
+                   anomalias: bool = False) -> dict:
+    """Evolución en el tiempo. Sin columna de valor, cuenta registros.
+
+    Opcional: `pronostico` períodos hacia adelante (como la línea de "Previsión" del panel
+    Análisis de Power BI) y marcar `anomalias` (puntos que se escapan de lo habitual).
+    Devuelve un pequeño resumen para escribir debajo del gráfico.
+    """
+    info: dict = {}
     datos = df.dropna(subset=[col_fecha])
     if datos.empty:
         st.info("No hay fechas para graficar.")
-        return
+        return info
     frecuencia, etiqueta = granularidad(datos[col_fecha])
     agrupado = datos.groupby(pd.Grouper(key=col_fecha, freq=frecuencia))
     if col_valor is None:
@@ -266,9 +293,70 @@ def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agre
         pico = serie.loc[serie[y].idxmax()]
         fig.add_annotation(x=pico[col_fecha], y=pico[y], text=f"Pico: {formato_numero(pico[y])}",
                            showarrow=True, arrowhead=0, ay=-30, font_color=COLOR_PRINCIPAL)
+    valores = serie.set_index(col_fecha)[y].astype(float)
+    if anomalias:
+        puntos = detectar_anomalias(valores)
+        if not puntos.empty:
+            fig.add_scatter(x=puntos.index, y=puntos.values, mode="markers", name="Fuera de lo habitual",
+                            marker=dict(size=15, color="rgba(250,204,21,0.25)", line=dict(width=2.5, color="#eab308"),
+                                        symbol="circle"),
+                            hovertemplate="%{x|%d/%m/%Y}: %{y:,.2f} (fuera de lo habitual)<extra></extra>")
+        info["anomalias"] = puntos
+    if pronostico:
+        futuro = pronosticar(valores, pronostico, frecuencia)
+        if futuro is not None:
+            ultimo = valores.dropna().tail(1)
+            # La banda de confianza: "lo más probable es que caiga dentro de esta zona".
+            # La banda nace en el último dato real y se abre hacia adelante.
+            xs = list(ultimo.index) + list(futuro.index)
+            altos, bajos = list(ultimo.values) + list(futuro["alto"]), list(ultimo.values) + list(futuro["bajo"])
+            fig.add_scatter(x=xs + xs[::-1], y=altos + bajos[::-1], fill="toself", mode="lines",
+                            line=dict(width=0), fillcolor="rgba(250,204,21,0.18)", name="Rango probable",
+                            hoverinfo="skip")
+            fig.add_scatter(x=list(ultimo.index) + list(futuro.index), y=list(ultimo.values) + list(futuro["valor"]),
+                            mode="lines+markers", name="Pronóstico", line=dict(color="#eab308", width=2.5, dash="dot"),
+                            marker=dict(size=7, color="#facc15", line=dict(width=2, color="white")),
+                            hovertemplate="%{x|%d/%m/%Y}: %{y:,.2f} (pronóstico)<extra></extra>")
+            info["pronostico"] = futuro
+            info["etiqueta"] = etiqueta
     fig.update_layout(xaxis_title=f"{col_fecha} (por {etiqueta})", yaxis_title=y, hovermode="x unified")
     fig.update_yaxes(rangemode="tozero")  # el eje arranca en 0 para no exagerar las subidas y bajadas
     mostrar(fig, key=key)
+    return info
+
+
+def detectar_anomalias(valores: pd.Series, umbral: float = 2.0) -> pd.Series:
+    """Puntos que se alejan más de `umbral` desvíos de su promedio móvil (los "raros" de la serie)."""
+    valores = valores.dropna()
+    if len(valores) < 6:
+        return valores.iloc[0:0]
+    base = valores.rolling(5, center=True, min_periods=3).median()
+    residuo = valores - base
+    desvio = residuo.std()
+    if not desvio or pd.isna(desvio):
+        return valores.iloc[0:0]
+    return valores[residuo.abs() > umbral * desvio]
+
+
+def pronosticar(valores: pd.Series, periodos: int, frecuencia: str) -> pd.DataFrame | None:
+    """Pronóstico simple: tendencia lineal de los últimos 24 períodos con una banda del 95%.
+
+    No es magia ni IA: es una regresión lineal (lo mismo que la "línea de tendencia" de Excel)
+    proyectada hacia adelante. Sirve para ver hacia dónde va la serie, no para predecir el futuro exacto.
+    """
+    historia = valores.dropna().tail(24)
+    if len(historia) < 6:
+        return None
+    x = np.arange(len(historia))
+    pendiente, ordenada = np.polyfit(x, historia.to_numpy(), 1)
+    desvio = float(np.std(historia.to_numpy() - (pendiente * x + ordenada), ddof=1))
+    xs = np.arange(len(historia), len(historia) + periodos)
+    estimado = pendiente * xs + ordenada
+    margen = 1.96 * desvio * np.sqrt(1 + (xs - x.mean()) ** 2 / ((x - x.mean()) ** 2).sum())
+    fechas = pd.date_range(historia.index[-1], periods=periodos + 1, freq=frecuencia)[1:]
+    piso = 0 if historia.min() >= 0 else -np.inf  # si la serie nunca es negativa, el pronóstico tampoco
+    return pd.DataFrame({"valor": np.maximum(estimado, piso), "bajo": np.maximum(estimado - margen, piso),
+                         "alto": estimado + margen}, index=fechas)
 
 
 def mapa_correlaciones(df: pd.DataFrame, numericas: list[str]) -> tuple[str, str, float] | None:
