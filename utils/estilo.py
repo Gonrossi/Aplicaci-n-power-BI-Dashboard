@@ -10,28 +10,28 @@ import streamlit as st
 
 # Degradés de la marca: índigo → violeta → rosa, y variantes para las tarjetas.
 DEGRADES = [
-    "linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)",
+    "linear-gradient(135deg, #3b82f6 0%, #0ea5e9 100%)",
     "linear-gradient(135deg, #0ea5e9 0%, #14b8a6 100%)",
-    "linear-gradient(135deg, #f59e0b 0%, #f97316 100%)",
-    "linear-gradient(135deg, #ec4899 0%, #a855f7 100%)",
+    "linear-gradient(135deg, #facc15 0%, #eab308 100%)",
+    "linear-gradient(135deg, #06b6d4 0%, #6366f1 100%)",
 ]
-ACENTOS = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#f97316", "#a855f7"]
+ACENTOS = ["#3b82f6", "#14b8a6", "#facc15", "#06b6d4", "#0ea5e9", "#84cc16", "#eab308", "#6366f1"]
 
 _CSS = """
 <style>
 :root {
   --card: #ffffff; --card-borde: rgba(15,23,42,.07); --sombra: 0 1px 2px rgba(15,23,42,.04), 0 8px 24px -12px rgba(15,23,42,.12);
-  --sombra-hover: 0 2px 4px rgba(15,23,42,.05), 0 18px 36px -16px rgba(79,70,229,.35); --suave: #64748b;
+  --sombra-hover: 0 2px 4px rgba(15,23,42,.05), 0 18px 36px -16px rgba(29,78,216,.35); --suave: #64748b;
 }
 @media (prefers-color-scheme: dark) {
   :root { --card: #121933; --card-borde: rgba(148,163,184,.14); --sombra: 0 1px 2px rgba(0,0,0,.3), 0 10px 30px -12px rgba(0,0,0,.6);
-          --sombra-hover: 0 2px 4px rgba(0,0,0,.3), 0 18px 40px -14px rgba(99,102,241,.45); --suave: #94a3b8; }
+          --sombra-hover: 0 2px 4px rgba(0,0,0,.3), 0 18px 40px -14px rgba(59,130,246,.45); --suave: #94a3b8; }
 }
 
 /* Fondo con manchas de color muy suaves */
 [data-testid="stAppViewContainer"] {
-  background-image: radial-gradient(900px 500px at 100% -10%, rgba(236,72,153,.10), transparent 60%),
-                    radial-gradient(800px 500px at -10% 10%, rgba(99,102,241,.12), transparent 60%),
+  background-image: radial-gradient(900px 500px at 100% -10%, rgba(6,182,212,.10), transparent 60%),
+                    radial-gradient(800px 500px at -10% 10%, rgba(59,130,246,.12), transparent 60%),
                     radial-gradient(700px 600px at 50% 120%, rgba(20,184,166,.08), transparent 60%);
   background-attachment: fixed;
 }
@@ -52,12 +52,12 @@ _CSS = """
   position: relative; overflow: hidden; padding: 1.1rem 1.2rem .4rem; transition: transform .2s ease, box-shadow .2s ease;
 }
 .st-key-kpis [data-testid="stMetric"]::before {
-  content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--acento, #6366f1);
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--acento, #3b82f6);
 }
-.st-key-kpis [data-testid="stColumn"]:nth-child(4n+1) { --acento: linear-gradient(90deg,#6366f1,#8b5cf6); }
+.st-key-kpis [data-testid="stColumn"]:nth-child(4n+1) { --acento: linear-gradient(90deg,#3b82f6,#0ea5e9); }
 .st-key-kpis [data-testid="stColumn"]:nth-child(4n+2) { --acento: linear-gradient(90deg,#0ea5e9,#14b8a6); }
-.st-key-kpis [data-testid="stColumn"]:nth-child(4n+3) { --acento: linear-gradient(90deg,#f59e0b,#f97316); }
-.st-key-kpis [data-testid="stColumn"]:nth-child(4n+4) { --acento: linear-gradient(90deg,#ec4899,#a855f7); }
+.st-key-kpis [data-testid="stColumn"]:nth-child(4n+3) { --acento: linear-gradient(90deg,#facc15,#eab308); }
+.st-key-kpis [data-testid="stColumn"]:nth-child(4n+4) { --acento: linear-gradient(90deg,#06b6d4,#6366f1); }
 .st-key-kpis [data-testid="stMetric"]:hover, .st-key-top [data-testid="stMetric"]:hover { transform: translateY(-3px); box-shadow: var(--sombra-hover); }
 [data-testid="stMetricLabel"] p { font-weight: 600; letter-spacing: .01em; }
 [data-testid="stMetricValue"] { font-family: "Plus Jakarta Sans", Inter, sans-serif; font-weight: 800; letter-spacing: -.02em; }
@@ -65,13 +65,14 @@ _CSS = """
 /* Las 4 tarjetas de arriba: degradés llenos con texto blanco */
 .st-key-top [data-testid="stMetric"] {
   border: none; border-radius: 1.2rem; padding: 1.1rem 1.3rem; color: #fff; transition: transform .2s ease, box-shadow .2s ease;
-  box-shadow: 0 14px 30px -16px rgba(79,70,229,.6);
+  box-shadow: 0 14px 30px -16px rgba(29,78,216,.6);
 }
-.st-key-top [data-testid="stColumn"]:nth-child(1) [data-testid="stMetric"] { background: #6366f1; background-image: linear-gradient(135deg,#6366f1,#8b5cf6); }
+.st-key-top [data-testid="stColumn"]:nth-child(1) [data-testid="stMetric"] { background: #3b82f6; background-image: linear-gradient(135deg,#3b82f6,#0ea5e9); }
 .st-key-top [data-testid="stColumn"]:nth-child(2) [data-testid="stMetric"] { background: #0ea5e9; background-image: linear-gradient(135deg,#0ea5e9,#14b8a6); }
-.st-key-top [data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"] { background: #f59e0b; background-image: linear-gradient(135deg,#f59e0b,#f97316); }
-.st-key-top [data-testid="stColumn"]:nth-child(4) [data-testid="stMetric"] { background: #ec4899; background-image: linear-gradient(135deg,#ec4899,#a855f7); }
+.st-key-top [data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"] { background: #facc15; background-image: linear-gradient(135deg,#facc15,#eab308); }
+.st-key-top [data-testid="stColumn"]:nth-child(4) [data-testid="stMetric"] { background: #06b6d4; background-image: linear-gradient(135deg,#06b6d4,#6366f1); }
 .st-key-top [data-testid="stMetric"] * { color: #fff !important; }
+.st-key-top [data-testid="stColumn"]:nth-child(3) [data-testid="stMetric"] * { color: #422006 !important; }
 .st-key-top [data-testid="stMetricLabel"] p { opacity: .9; text-transform: uppercase; font-size: .78rem; letter-spacing: .08em; }
 .st-key-top [data-testid="stMetricValue"] { font-size: 2.3rem; }
 .st-key-top [data-testid="stMetricDelta"] { background: rgba(255,255,255,.2) !important; }
@@ -82,36 +83,36 @@ _CSS = """
   border: 1px solid var(--card-borde); box-shadow: var(--sombra); width: fit-content; max-width: 100%; overflow-x: auto; }
 .stTabs [role="tablist"]::after, .stTabs [role="tablist"]::before { display: none; }
 .stTabs [data-testid="stTab"] { border-radius: 999px; padding: .5rem 1.1rem; height: auto; transition: background .2s ease; }
-.stTabs [data-testid="stTab"]:hover { background: rgba(99,102,241,.10); }
-.stTabs [data-testid="stTab"][aria-selected="true"] { background: linear-gradient(135deg,#6366f1,#8b5cf6);
-  box-shadow: 0 8px 18px -8px rgba(99,102,241,.8); }
+.stTabs [data-testid="stTab"]:hover { background: rgba(59,130,246,.10); }
+.stTabs [data-testid="stTab"][aria-selected="true"] { background: linear-gradient(135deg,#3b82f6,#0ea5e9);
+  box-shadow: 0 8px 18px -8px rgba(59,130,246,.8); }
 .stTabs [data-testid="stTab"][aria-selected="true"] p, .stTabs [data-testid="stTab"][aria-selected="true"] span { color: #fff !important; }
 .stTabs .react-aria-SelectionIndicator { display: none; }
 .stTabs [role="tabpanel"] { padding-top: 1.2rem; }
 
 /* Hallazgos: tarjetitas con borde de color a la izquierda */
-[class*="st-key-hallazgo_"] { background: var(--card); border: 1px solid var(--card-borde); border-left: 4px solid var(--acento-h, #6366f1);
+[class*="st-key-hallazgo_"] { background: var(--card); border: 1px solid var(--card-borde); border-left: 4px solid var(--acento-h, #3b82f6);
   border-radius: .9rem; padding: .8rem 1rem .95rem !important; box-shadow: var(--sombra); height: 100%; }
-.st-key-hallazgo_1 { --acento-h: #14b8a6; } .st-key-hallazgo_2 { --acento-h: #f59e0b; }
-.st-key-hallazgo_3 { --acento-h: #ec4899; } .st-key-hallazgo_4 { --acento-h: #0ea5e9; }
+.st-key-hallazgo_1 { --acento-h: #14b8a6; } .st-key-hallazgo_2 { --acento-h: #facc15; }
+.st-key-hallazgo_3 { --acento-h: #06b6d4; } .st-key-hallazgo_4 { --acento-h: #0ea5e9; }
 [class*="st-key-hallazgo_"] p { margin: 0; line-height: 1.45; }
 
 /* Botones primarios con degradé */
-[data-testid="stBaseButton-primary"] { background: linear-gradient(135deg,#6366f1,#8b5cf6 60%,#ec4899); border: none;
-  box-shadow: 0 10px 22px -10px rgba(99,102,241,.75); transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
-[data-testid="stBaseButton-primary"]:hover { transform: translateY(-1px); filter: brightness(1.06); box-shadow: 0 14px 28px -10px rgba(236,72,153,.6); }
+[data-testid="stBaseButton-primary"] { background: linear-gradient(135deg,#3b82f6,#0ea5e9 60%,#06b6d4); border: none;
+  box-shadow: 0 10px 22px -10px rgba(59,130,246,.75); transition: transform .15s ease, box-shadow .15s ease, filter .15s ease; }
+[data-testid="stBaseButton-primary"]:hover { transform: translateY(-1px); filter: brightness(1.06); box-shadow: 0 14px 28px -10px rgba(6,182,212,.6); }
 
 /* Barra lateral */
 [data-testid="stSidebar"] { border-right: 1px solid var(--card-borde); }
 .marca { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 1rem; }
 .marca .logo { width: 2.5rem; height: 2.5rem; border-radius: .8rem; display: grid; place-items: center; font-size: 1.3rem;
-  background: linear-gradient(135deg,#6366f1,#ec4899); box-shadow: 0 8px 18px -8px rgba(99,102,241,.8); color: #fff; }
+  background: linear-gradient(135deg,#3b82f6,#06b6d4); box-shadow: 0 8px 18px -8px rgba(59,130,246,.8); color: #fff; }
 .marca .nombre { font-family: "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 1.15rem; line-height: 1.1; }
 .marca .sub { font-size: .78rem; color: var(--suave); }
 
 /* Encabezados con degradé */
 .hero { position: relative; overflow: hidden; border-radius: 1.4rem; padding: 2rem 2.3rem; color: #fff;
-  background: linear-gradient(120deg, #4f46e5 0%, #7c3aed 50%, #db2777 100%); box-shadow: 0 24px 50px -24px rgba(79,70,229,.7); }
+  background: linear-gradient(120deg, #1d4ed8 0%, #2563eb 50%, #0891b2 100%); box-shadow: 0 24px 50px -24px rgba(29,78,216,.7); }
 .hero::after { content: ""; position: absolute; width: 420px; height: 420px; right: -120px; top: -180px; border-radius: 50%;
   background: radial-gradient(circle, rgba(255,255,255,.22), transparent 65%); }
 .hero::before { content: ""; position: absolute; width: 300px; height: 300px; left: 35%; bottom: -220px; border-radius: 50%;

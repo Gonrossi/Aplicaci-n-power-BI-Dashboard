@@ -6,12 +6,12 @@ headingFontWeights = [800, 700, 700, 600, 600, 600]
 baseRadius = "0.75rem"
 buttonRadius = "full"
 showWidgetBorder = true
-chartCategoricalColors = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#f97316", "#a855f7"]
+chartCategoricalColors = ["#3b82f6", "#14b8a6", "#facc15", "#06b6d4", "#0ea5e9", "#84cc16", "#1e3a8a", "#6366f1"]
 
 [theme.light]
-primaryColor = "#4f46e5"
+primaryColor = "#1d4ed8"
 backgroundColor = "#f8fafc"
-secondaryBackgroundColor = "#eef2ff"
+secondaryBackgroundColor = "#eff6ff"
 textColor = "#0f172a"
 borderColor = "#e2e8f0"
 
@@ -20,7 +20,7 @@ backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#f1f5f9"
 
 [theme.dark]
-primaryColor = "#6366f1"
+primaryColor = "#3b82f6"
 backgroundColor = "#0b1020"
 secondaryBackgroundColor = "#161c31"
 textColor = "#e2e8f0"

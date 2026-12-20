@@ -13,10 +13,10 @@ import streamlit as st
 from utils.columnas import tipo_de
 
 # Paleta categórica (la misma que `chartCategoricalColors` en .streamlit/config.toml).
-PALETA = ["#6366f1", "#14b8a6", "#f59e0b", "#ec4899", "#0ea5e9", "#84cc16", "#f97316", "#a855f7"]
+PALETA = ["#3b82f6", "#14b8a6", "#facc15", "#06b6d4", "#0ea5e9", "#84cc16", "#1e3a8a", "#6366f1"]
 COLOR_PRINCIPAL = PALETA[0]
-ESCALA = ["#eef2ff", "#a5b4fc", "#6366f1", "#3730a3"]          # secuencial (más = más oscuro)
-DIVERGENTE = ["#f97316", "#fde6d3", "#f1f5f9", "#c7d2fe", "#4f46e5"]  # -1 naranja · 0 gris · +1 índigo
+ESCALA = ["#eff6ff", "#93c5fd", "#3b82f6", "#1e3a8a"]          # secuencial (más = más oscuro)
+DIVERGENTE = ["#eab308", "#fef9c3", "#f1f5f9", "#bfdbfe", "#1d4ed8"]  # -1 amarillo · 0 gris · +1 azul
 FUENTE = "Inter, system-ui, sans-serif"
 MAX_BARRAS = 10  # más categorías que esto se agrupan en "Otros"
 AGREGACIONES = {"Suma": "sum", "Promedio": "mean", "Mediana": "median", "Conteo": "count"}
@@ -73,14 +73,14 @@ def mostrar(fig, alto: int = 360, key: str | None = None):
 
 def _degrade_barras(n: int) -> list[str]:
     """Colores de índigo claro (barra más chica) a violeta/rosa intenso (barra más grande)."""
-    inicio, fin = np.array([165, 180, 252]), np.array([139, 92, 246])
+    inicio, fin = np.array([191, 219, 254]), np.array([37, 99, 235])
     if n <= 1:
-        return ["#8b5cf6"]
+        return ["#0ea5e9"]
     colores = []
     for i in range(n):
         r, g, b = (inicio + (fin - inicio) * i / (n - 1)).astype(int)
         colores.append(f"rgb({r},{g},{b})")
-    colores[-1] = "#ec4899"  # la más alta se destaca en rosa
+    colores[-1] = "#06b6d4"  # la más alta se destaca en rosa
     return colores
 
 
@@ -229,12 +229,12 @@ def histograma(df: pd.DataFrame, col: str):
     conteos, bordes = np.histogram(valores, bins=bins)
     centros = (bordes[:-1] + bordes[1:]) / 2
     fig = go.Figure(go.Bar(x=centros, y=conteos, width=np.diff(bordes) * 0.94,
-                           marker=dict(color=conteos, colorscale=[[0, "#c7d2fe"], [0.5, "#818cf8"], [1, "#7c3aed"]],
+                           marker=dict(color=conteos, colorscale=[[0, "#bfdbfe"], [0.5, "#60a5fa"], [1, "#2563eb"]],
                                        cornerradius=4), customdata=np.stack([bordes[:-1], bordes[1:]], axis=1),
                            hovertemplate="%{customdata[0]:,.2f} a %{customdata[1]:,.2f}: %{y} registros<extra></extra>"))
     mediana = float(np.median(valores))
-    fig.add_vline(x=mediana, line_dash="dot", line_color="#f59e0b",
-                  annotation_text=f"mediana {formato_numero(mediana)}", annotation_font_color="#f59e0b")
+    fig.add_vline(x=mediana, line_dash="dot", line_color="#eab308",
+                  annotation_text=f"mediana {formato_numero(mediana)}", annotation_font_color="#ca8a04")
     fig.update_layout(yaxis_title="Registros", xaxis_title=col)
     mostrar(fig)
 
@@ -259,8 +259,8 @@ def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agre
                                                                         smoothing=0.6),
         marker=dict(size=7, color=COLOR_PRINCIPAL, line=dict(width=2, color="white")),
         fill="tozeroy" if area else None, name=y,
-        fillgradient=dict(type="vertical", colorscale=[[0, "rgba(236,72,153,0.0)"], [0.5, "rgba(139,92,246,0.12)"],
-                                                         [1, "rgba(99,102,241,0.38)"]]) if area else None))
+        fillgradient=dict(type="vertical", colorscale=[[0, "rgba(6,182,212,0.0)"], [0.5, "rgba(14,165,233,0.12)"],
+                                                         [1, "rgba(59,130,246,0.38)"]]) if area else None))
     # Marcamos el pico para que salte a la vista.
     if len(serie) > 2 and serie[y].notna().any():
         pico = serie.loc[serie[y].idxmax()]
@@ -338,7 +338,7 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
                 pendiente, ordenada = np.polyfit(muestra[x], muestra[y], 1)
                 xs = np.linspace(muestra[x].min(), muestra[x].max(), 50)
                 fig.add_scatter(x=xs, y=pendiente * xs + ordenada, mode="lines", name="Tendencia",
-                                line=dict(color="#f59e0b", width=2.5, dash="dash"))
+                                line=dict(color="#eab308", width=2.5, dash="dash"))
         else:
             fig = px.density_heatmap(muestra, x=x, y=y, nbinsx=30, nbinsy=30, color_continuous_scale=ESCALA)
         mostrar(fig, 440)
