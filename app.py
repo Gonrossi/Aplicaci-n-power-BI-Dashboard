@@ -3,6 +3,7 @@ CSV Dashboard: subís cualquier CSV (o Excel) y genera un dashboard interactivo.
 
 Fase 1: carga y resumen · Fase 2: tipos y filtros · Fase 3: KPIs y gráficos
 Fase 4: exportación y layout · Fase 5: auditoría, calidad de datos, hallazgos y rediseño.
+Fase 6: clic para filtrar, pronóstico, pestaña Análisis (Pareto, cascada, calendario, árbol, matriz) y reporte HTML.
 
 Ejecutar con:  streamlit run app.py
 """
@@ -12,15 +13,16 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from utils import calidad, estilo, hallazgos
+from utils import analisis, calidad, estilo, hallazgos
 from utils.carga import EXTENSIONES, ErrorDeCarga, leer_archivo
 from utils.columnas import COLOR_TIPO, ICONO_TIPO, NOMBRE_TIPO, clasificar_columnas, tipo_de
 from utils.exportar import FORMATOS, a_csv, a_excel, resumen_columnas
-from utils.filtros import filtros_sidebar
+from utils.filtros import VACIO, filtros_sidebar
 from utils.graficos import (AGREGACIONES, SIN_VALOR, barras_categoria, formato_numero, formato_pct,
                             dona_categoria, grafico_cruce, histograma, linea_temporal, mapa_correlaciones, ordenar_cruce,
-                            sugerir_promedios, tarjetas_kpi, tipos_de_grafico)
+                            seccion, sugerir_promedios, tarjetas_kpi, tipos_de_grafico)
 from utils.hallazgos import md
+from utils.reporte import generar_html
 
 RAIZ = Path(__file__).parent
 EJEMPLO = RAIZ / "data" / "ventas_ejemplo.csv"
@@ -28,6 +30,7 @@ EJEMPLO = RAIZ / "data" / "ventas_ejemplo.csv"
 st.set_page_config(page_title="CSV Dashboard", page_icon=":material/insights:", layout="wide")
 
 estilo.aplicar()  # CSS propio: degradés, tarjetas y pestañas (ver utils/estilo.py)
+st.session_state["_reporte"] = []  # acá se juntan los gráficos de esta corrida para el reporte HTML
 
 
 @st.cache_data(show_spinner="Leyendo el archivo…", max_entries=5)
@@ -56,6 +59,34 @@ def elegir_principal(datos: pd.DataFrame, columnas: list[str]) -> str | None:
 
 def usar_ejemplo():
     st.session_state.usar_ejemplo = True
+
+
+def filtrar_por_clic(df: pd.DataFrame, col: str, clave_grafico: str, prefijo: str):
+    """Filtrado cruzado: al tocar una barra, se aplica ese valor como filtro de la barra lateral.
+
+    Es lo que hace Power BI cuando hacés clic en un visual y el resto de la página se filtra.
+    Escribimos directo en el estado de los widgets de filtro, así el filtro queda visible y se
+    puede sacar con "Limpiar filtros".
+    """
+    puntos = st.session_state[clave_grafico].selection.points
+    if not puntos:
+        return
+    etiqueta = str(puntos[0].get("y") if puntos[0].get("y") is not None else puntos[0].get("label"))
+    if etiqueta == "Otros":
+        st.toast("\"Otros\" agrupa varias categorías: elegí una barra con nombre.", icon=":material/info:")
+        return
+    if etiqueta == "(vacío)":
+        valor = VACIO
+    else:  # volvemos del texto del gráfico al valor original de la columna (puede ser número)
+        valor = next((v for v in df[col].dropna().unique() if str(v) == etiqueta), None)
+        if valor is None:
+            return
+    clave_columnas = f"{prefijo}columnas_filtro"
+    elegidas = list(st.session_state.get(clave_columnas, []))
+    if col not in elegidas:
+        st.session_state[clave_columnas] = elegidas + [col]
+    st.session_state[f"{prefijo}cat_{col}"] = [valor]
+    st.toast(f"Filtrado por {col}: {etiqueta}. Lo sacás con «Limpiar filtros».", icon=":material/filter_alt:")
 
 
 # ================================================================ Barra lateral: carga
@@ -134,8 +165,8 @@ if df_filtrado.empty:
                icon=":material/filter_alt_off:")
     st.stop()
 
-tab_resumen, tab_cruce, tab_calidad, tab_datos, tab_export = st.tabs([
-    ":material/dashboard: Resumen", ":material/compare_arrows: Cruzar columnas",
+tab_resumen, tab_analisis, tab_cruce, tab_calidad, tab_datos, tab_export = st.tabs([
+    ":material/dashboard: Resumen", ":material/insights: Análisis", ":material/compare_arrows: Cruzar columnas",
     ":material/verified: Calidad", ":material/table_view: Datos", ":material/download: Exportar"])
 
 col_fecha = tipos["fechas"][0] if tipos["fechas"] else None
@@ -168,7 +199,7 @@ with tab_resumen:
         st.space("small")
 
     with st.container(key="kpis"):
-        tarjetas_kpi(df_filtrado, kpis, como_promedio, col_fecha)
+        kpis_reporte = tarjetas_kpi(df_filtrado, kpis, como_promedio, col_fecha)
 
     if col_fecha:
         with st.container(key="card_1"):
@@ -178,7 +209,26 @@ with tab_resumen:
             valor = c_valor.selectbox("Valor", [SIN_VALOR] + tipos["numericas"], key=f"{prefijo}graf_valor",
                                       index=1 + tipos["numericas"].index(principal) if principal else 0)
             agg = c_agg.selectbox("Cálculo", ["Suma", "Promedio"], key=f"{prefijo}graf_agg", disabled=valor == SIN_VALOR)
-            linea_temporal(df_filtrado, fecha, None if valor == SIN_VALOR else valor, AGREGACIONES[agg])
+            extras = st.pills("Análisis", ["Pronóstico", "Anomalías"], selection_mode="multi",
+                              default=["Pronóstico"], key=f"{prefijo}graf_extras", label_visibility="collapsed",
+                              format_func=lambda o: {"Pronóstico": "🔮 Pronóstico", "Anomalías": "⚠️ Marcar anomalías"}[o])
+            seccion("Evolución en el tiempo")
+            info = linea_temporal(df_filtrado, fecha, None if valor == SIN_VALOR else valor, AGREGACIONES[agg],
+                                  pronostico=3 if "Pronóstico" in extras else 0, anomalias="Anomalías" in extras)
+            notas = []
+            if "pronostico" in info:
+                futuro = info["pronostico"]
+                notas.append(f"🔮 Si sigue la tendencia, el próximo {info['etiqueta']} rondaría "
+                             f"**{formato_numero(futuro['valor'].iloc[0])}** (entre {formato_numero(futuro['bajo'].iloc[0])} "
+                             f"y {formato_numero(futuro['alto'].iloc[0])}). Es una tendencia lineal, no una predicción exacta.")
+            elif "Pronóstico" in extras:
+                notas.append("🔮 Hacen falta al menos 6 períodos para proyectar la tendencia.")
+            if "anomalias" in info:
+                n = len(info["anomalias"])
+                notas.append(f"⚠️ {n} período{'s' if n != 1 else ''} fuera de lo habitual (marcados en amarillo)." if n
+                             else "⚠️ No hay períodos fuera de lo habitual: la serie se comporta de forma estable.")
+            for nota in notas:
+                st.caption(nota)
 
     if tipos["categoricas"]:
         with st.container(key="card_2"):
@@ -192,9 +242,14 @@ with tab_resumen:
             top = c_top.segmented_control("Mostrar", [5, 10, 20], default=10, key=f"{prefijo}graf_top",
                                           format_func=lambda n: f"Top {n}", required=True)
             barras, dona = st.columns([3, 2])
+            clave_barras = f"{prefijo}barras_{cat}"
             with barras:
-                barras_categoria(df_filtrado, cat, medida, AGREGACIONES[agg_cat], top)
+                seccion(f"Ranking por {cat}")
+                barras_categoria(df_filtrado, cat, medida, AGREGACIONES[agg_cat], top, key=clave_barras,
+                                 al_seleccionar=lambda: filtrar_por_clic(df, cat, clave_barras, prefijo))
+                st.caption(":material/touch_app: Tocá una barra para filtrar todo el dashboard por esa categoría.")
             with dona:
+                seccion(f"Participación por {cat}")
                 dona_categoria(df_filtrado, cat, None if medida == SIN_VALOR or agg_cat == "Promedio" else medida)
 
     if tipos["numericas"]:
@@ -203,7 +258,92 @@ with tab_resumen:
             cabecera.markdown("##### :material/equalizer: Distribución de valores")
             num = selector.selectbox("Columna", tipos["numericas"], key=f"{prefijo}graf_hist",
                                      index=tipos["numericas"].index(principal) if principal else 0)
+            seccion(f"Distribución de {num}")
             histograma(df_filtrado, num)
+
+# ================================================================ Análisis avanzado
+def selector_medida(contenedor, clave: str):
+    """Selector de medida que arranca en la columna principal (ventas, total, etc.)."""
+    opciones = [SIN_VALOR] + tipos["numericas"]
+    indice = opciones.index(principal) if principal in opciones else 0
+    return contenedor.selectbox("Medida", opciones, index=indice, key=f"{prefijo}{clave}")
+
+
+def conclusion(texto: str | None):
+    if texto:
+        st.markdown(f":material/lightbulb: {texto}")
+
+
+with tab_analisis:
+    st.caption("Visuales de análisis como los de Power BI, armados solos a partir de tus columnas. "
+               "Todos respetan los filtros de la barra lateral.")
+    if tipos["categoricas"]:
+        izquierda, derecha = st.columns(2) if col_fecha else (st.container(), None)
+        with izquierda, st.container(key="card_a1", height="stretch"):
+            st.markdown("##### :material/stacked_bar_chart: Pareto 80/20")
+            st.caption("¿Pocas categorías explican casi todo? La línea amarilla acumula el porcentaje.")
+            c1, c2 = st.columns(2)
+            cat_p = c1.selectbox("Categoría", tipos["categoricas"], key=f"{prefijo}pareto_cat",
+                                 index=len(tipos["categoricas"]) - 1 if len(tipos["categoricas"]) > 2 else 0)
+            medida_p = selector_medida(c2, "pareto_medida")
+            seccion(f"Pareto 80/20 por {cat_p}")
+            conclusion(analisis.pareto(df_filtrado, cat_p, medida_p))
+        if derecha is not None:
+            with derecha, st.container(key="card_a2", height="stretch"):
+                st.markdown("##### :material/waterfall_chart: ¿Qué explicó el cambio?")
+                st.caption("Del período anterior al último: verde suma, amarillo resta.")
+                c1, c2 = st.columns(2)
+                cat_c = c1.selectbox("Abrir por", tipos["categoricas"], key=f"{prefijo}cascada_cat")
+                medida_c = selector_medida(c2, "cascada_medida")
+                seccion(f"Cascada de variación por {cat_c}")
+                conclusion(analisis.cascada(df_filtrado, col_fecha, cat_c, medida_c))
+
+        with st.container(key="card_a3"):
+            st.markdown("##### :material/account_tree: Árbol de descomposición")
+            st.caption("Abrí el total por varias categorías en cadena. Tocá un bloque para profundizar "
+                       "y el de la izquierda (o el centro) para volver.")
+            c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
+            niveles = c1.multiselect("Niveles (en orden)", tipos["categoricas"], default=tipos["categoricas"][:3],
+                                     max_selections=4, key=f"{prefijo}arbol_niveles")
+            medida_a = selector_medida(c2, "arbol_medida")
+            forma = c3.segmented_control("Forma", ["Árbol", "Sol"], default="Árbol", required=True,
+                                         key=f"{prefijo}arbol_forma")
+            seccion("Árbol de descomposición")
+            conclusion(analisis.descomposicion(df_filtrado, niveles, medida_a, forma))
+
+    if col_fecha:
+        with st.container(key="card_a4"):
+            cabecera, c1, c2 = st.columns([2, 2, 1], vertical_alignment="bottom")
+            cabecera.markdown("##### :material/calendar_month: Calendario de calor")
+            medida_k = selector_medida(c1, "calendario_medida")
+            agg_k = c2.selectbox("Cálculo", ["Suma", "Promedio"], key=f"{prefijo}calendario_agg",
+                                 disabled=medida_k == SIN_VALOR)
+            st.caption("Cada celda es un día de la semana en un mes: más oscuro, más actividad.")
+            seccion("Calendario de calor")
+            conclusion(analisis.calendario(df_filtrado, col_fecha, medida_k, AGREGACIONES[agg_k]))
+
+    if tipos["categoricas"]:
+        with st.container(key="card_a5"):
+            st.markdown("##### :material/grid_on: Matriz dinámica")
+            st.caption("Una tabla dinámica con escala de colores: elegí filas, columnas y qué calcular.")
+            c1, c2, c3, c4 = st.columns(4)
+            filas_m = c1.selectbox("Filas", tipos["categoricas"], key=f"{prefijo}matriz_filas")
+            opciones_col = ["(ninguna)"] + [c for c in tipos["categoricas"] if c != filas_m]
+            if col_fecha:
+                opciones_col.append(f"{col_fecha} (mes)")
+            columnas_m = c2.selectbox("Columnas", opciones_col, index=min(1, len(opciones_col) - 1),
+                                      key=f"{prefijo}matriz_columnas")
+            medida_m = selector_medida(c3, "matriz_medida")
+            agg_m = c4.selectbox("Cálculo", list(AGREGACIONES)[:3], key=f"{prefijo}matriz_agg",
+                                 disabled=medida_m == SIN_VALOR)
+            datos_m = df_filtrado
+            if col_fecha and columnas_m == f"{col_fecha} (mes)":
+                datos_m = df_filtrado.assign(**{columnas_m: df_filtrado[col_fecha].dt.strftime("%Y-%m")})
+            matriz_resultado = analisis.matriz(datos_m, filas_m, None if columnas_m == "(ninguna)" else columnas_m,
+                                               medida_m, AGREGACIONES[agg_m])
+
+    if not tipos["categoricas"] and not col_fecha:
+        st.info("Para estos análisis hace falta al menos una columna categórica o de fecha.", icon=":material/info:")
 
 # ================================================================ Cruce de columnas
 with tab_cruce:
@@ -224,6 +364,7 @@ with tab_cruce:
             agg2 = c_agg2.selectbox("Cálculo", list(AGREGACIONES), key=f"{prefijo}cruce_agg", disabled=not usa_agregacion)
             tipo_grafico = st.pills("Tipo de gráfico", tipos_de_grafico(tx, ty), key=f"{prefijo}cruce_tipo_{tx}_{ty}",
                                     default=(tipos_de_grafico(tx, ty) or [None])[0])
+            seccion(f"Cruce: {eje_x} × {eje_y}")
             grafico_cruce(df_filtrado, eje_x, eje_y, tipos, AGREGACIONES[agg2], tipo_grafico)
     else:
         st.info("Se necesitan al menos dos columnas numéricas, categóricas o de fecha para cruzar.")
@@ -233,6 +374,7 @@ with tab_cruce:
             st.markdown("##### :material/hub: Mapa de correlaciones")
             st.caption("Qué tan relacionadas están las columnas numéricas entre sí: 1 = suben juntas, "
                        "-1 = una sube y la otra baja, 0 = sin relación.")
+            seccion("Mapa de correlaciones")
             par = mapa_correlaciones(df_filtrado, tipos["numericas"])
             if par:
                 a, b, r = par
@@ -351,7 +493,15 @@ with tab_export:
         (":material/folder_zip: Reporte completo (Excel)", "Datos, resumen y alertas de calidad en 3 hojas",
          _completo, f"{base}_reporte.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
     ]
-    for i, (contenedor, (titulo_t, detalle, generar, archivo_salida, tipo_mime)) in enumerate(zip(st.columns(3), tarjetas)):
+    figuras_reporte = list(st.session_state["_reporte"])
+
+    def _reporte_html():
+        return generar_html(nombre, chips, kpis_reporte, lista, figuras_reporte)
+
+    tarjetas.insert(0, (":material/auto_awesome: Reporte interactivo (HTML)",
+                        f"KPIs, hallazgos y {len(figuras_reporte)} gráficos interactivos en un solo archivo",
+                        _reporte_html, f"{base}_reporte.html", "text/html"))
+    for i, (contenedor, (titulo_t, detalle, generar, archivo_salida, tipo_mime)) in enumerate(zip(st.columns(4), tarjetas)):
         with contenedor.container(key=f"card_export_{i}", height="stretch"):
             st.markdown(f"**{titulo_t}**")
             st.caption(detalle)

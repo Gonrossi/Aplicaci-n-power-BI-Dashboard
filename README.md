@@ -11,12 +11,22 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 - **Filtros automáticos** en la barra lateral: elegís por qué columnas filtrar, ves cuántos filtros hay activos y los limpiás con un botón.
 - **Hallazgos automáticos** en lenguaje natural (categoría que más aporta, mejor mes, variación del último período, correlaciones, Pareto).
 - **KPIs con tendencia:** total o promedio, variación contra el período anterior y mini gráfico de evolución.
-- **Gráficos automáticos:** evolución en el tiempo, ranking por categoría (Top 5/10/20, suma o promedio de cualquier medida) e histograma con mediana.
+- **Gráficos automáticos:** evolución en el tiempo con **pronóstico** de los próximos períodos y **marcado de anomalías**, ranking por categoría (Top 5/10/20, suma o promedio de cualquier medida) e histograma con mediana.
+- **Clic para filtrar (filtrado cruzado):** tocás una barra del ranking y todo el dashboard se filtra por esa categoría, como en Power BI.
+- **Pestaña Análisis** con visuales "de analista", cada uno con su conclusión escrita:
+  - **Pareto 80/20:** qué pocas categorías explican la mayor parte del total.
+  - **¿Qué explicó el cambio?:** cascada (waterfall) del período anterior al último, abierta por categoría.
+  - **Árbol de descomposición:** abrí el total por varias categorías en cadena y profundizá con clics.
+  - **Calendario de calor:** día de la semana × mes, para ver cuándo se concentra la actividad.
+  - **Matriz dinámica:** tabla dinámica con totales y escala de colores (la "Matriz" de Power BI).
 - **Cruce de dos columnas** con varios tipos de gráfico (barras, cajas, treemap, dispersión con tendencia, densidad, matriz) y **mapa de correlaciones**.
 - **Calidad de datos:** puntaje de 0 a 100 y alertas de vacíos, duplicados, columnas constantes, IDs y valores atípicos.
 - **Detalle de columna** en un diálogo con sus estadísticas y su gráfico.
 - **Exportación** a Excel (`.xlsx`) o CSV, incluido un reporte completo con datos, resumen y alertas en 3 hojas.
+- **Reporte interactivo en HTML:** KPIs, hallazgos y todos los gráficos en un solo archivo que se abre en cualquier navegador (para mandar por mail o WhatsApp).
 - **Modo claro y oscuro** con tema propio (tipografía Inter, paleta índigo).
+
+![Pestaña Análisis](docs/captura-analisis.png)
 
 ![Modo oscuro](docs/captura-oscuro.png)
 
@@ -27,7 +37,9 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 │   ├── carga.py            ← lectura robusta de CSV / Excel / Parquet
 │   ├── columnas.py         ← detección de tipos, números y fechas
 │   ├── filtros.py          ← filtros de la barra lateral
-│   ├── graficos.py         ← KPIs, gráficos y plantilla visual de Plotly
+│   ├── graficos.py         ← KPIs, gráficos, pronóstico y plantilla visual de Plotly
+│   ├── analisis.py         ← Pareto, cascada, árbol de descomposición, calendario y matriz
+│   ├── reporte.py          ← reporte HTML interactivo descargable
 │   ├── calidad.py          ← puntaje y alertas de calidad de datos
 │   ├── hallazgos.py        ← hallazgos automáticos en texto
 │   └── exportar.py         ← descarga en Excel/CSV y resumen
@@ -56,3 +68,4 @@ streamlit run app.py
 - [x] Fase 3: KPIs y gráficos
 - [x] Fase 4: exportación y layout
 - [x] Fase 5: auditoría, calidad de datos, hallazgos automáticos y rediseño visual
+- [x] Fase 6: análisis avanzado (clic para filtrar, pronóstico, Pareto, cascada, árbol, calendario, matriz) y reporte HTML
