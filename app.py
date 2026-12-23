@@ -4,21 +4,26 @@ CSV Dashboard: subís cualquier CSV (o Excel) y genera un dashboard interactivo.
 Fase 1: carga y resumen · Fase 2: tipos y filtros · Fase 3: KPIs y gráficos
 Fase 4: exportación y layout · Fase 5: auditoría, calidad de datos, hallazgos y rediseño.
 Fase 6: clic para filtrar, pronóstico, pestaña Análisis (Pareto, cascada, calendario, árbol, matriz) y reporte HTML.
+Fase 7: menú ilustrado, sección Ventas (meta, podio, vitrina, flujo…), paletas de colores y logo propio.
 
 Ejecutar con:  streamlit run app.py
 """
 import hashlib
+from base64 import b64encode
+from io import BytesIO
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from PIL import Image
 
-from utils import analisis, calidad, estilo, hallazgos
+from utils import analisis, calidad, estilo, hallazgos, paletas, ventas
 from utils.carga import EXTENSIONES, ErrorDeCarga, leer_archivo
-from utils.columnas import COLOR_TIPO, ICONO_TIPO, NOMBRE_TIPO, clasificar_columnas, tipo_de
+from utils.columnas import (COLOR_TIPO, ICONO_TIPO, NOMBRE_TIPO, clasificar_columnas, es_link_imagen,
+                            tipo_de)
 from utils.exportar import FORMATOS, a_csv, a_excel, resumen_columnas
 from utils.filtros import VACIO, filtros_sidebar
-from utils.graficos import (AGREGACIONES, SIN_VALOR, barras_categoria, formato_numero, formato_pct,
+from utils.graficos import (AGREGACIONES, SIN_VALOR, barras_categoria, con_articulo, formato_numero, formato_pct,
                             dona_categoria, grafico_cruce, histograma, linea_temporal, mapa_correlaciones, ordenar_cruce,
                             seccion, sugerir_promedios, tarjetas_kpi, tipos_de_grafico)
 from utils.hallazgos import md
@@ -44,7 +49,20 @@ def preparar(contenido: bytes, nombre: str):
     """Clasifica columnas y analiza calidad del archivo completo (una sola vez por archivo)."""
     df = cargar(contenido, nombre).df
     tipos = clasificar_columnas(df)
-    return tipos, calidad.analizar(df, tipos)
+    return tipos, calidad.analizar(df, tipos), paletas.orden_categorias(df, tipos["categoricas"])
+
+
+@st.cache_data(show_spinner=False, max_entries=5)
+def preparar_logo(contenido: bytes) -> str | None:
+    """Achica el logo y lo convierte en una dirección `data:`. None si el archivo no es una imagen válida."""
+    try:
+        imagen = Image.open(BytesIO(contenido))
+        imagen.thumbnail((480, 200))
+        salida = BytesIO()
+        imagen.convert("RGBA").save(salida, format="PNG")
+    except Exception:  # Pillow tira errores distintos según qué tenga de malo el archivo
+        return None
+    return "data:image/png;base64," + b64encode(salida.getvalue()).decode("ascii")
 
 
 def elegir_principal(datos: pd.DataFrame, columnas: list[str]) -> str | None:
@@ -81,6 +99,11 @@ def filtrar_por_clic(df: pd.DataFrame, col: str, clave_grafico: str, prefijo: st
         valor = next((v for v in df[col].dropna().unique() if str(v) == etiqueta), None)
         if valor is None:
             return
+    aplicar_filtro(col, valor, etiqueta, prefijo)
+
+
+def aplicar_filtro(col: str, valor, etiqueta: str, prefijo: str):
+    """Deja un único valor elegido en el filtro de esa categoría (y suma el filtro si no estaba a la vista)."""
     clave_columnas = f"{prefijo}columnas_filtro"
     elegidas = list(st.session_state.get(clave_columnas, []))
     if col not in elegidas:
@@ -96,6 +119,16 @@ with st.sidebar:
                                help="CSV con cualquier separador (, ; tab |), Excel o Parquet.")
     st.toggle("Usar datos de ejemplo", key="usar_ejemplo",
               help="500 ventas ficticias para probar la app sin tener un archivo.")
+    st.pills("Colores", list(paletas.PALETAS), key="paleta", default=paletas.PREDETERMINADA, required=True,
+             format_func=lambda p: f"{paletas.PALETAS[p]['icono']} {p}",
+             help="Cambia los colores de toda la app y de los gráficos, como un tema de Power BI.")
+    with st.expander("Tu marca", icon=":material/storefront:"):
+        titulo_propio = st.text_input("Título del tablero", key="titulo_propio", max_chars=60,
+                                      placeholder="Ej.: Ventas de mi negocio")
+        archivo_logo = st.file_uploader("Logo", type=["png", "jpg", "jpeg", "webp"], key="logo")
+        logo = preparar_logo(archivo_logo.getvalue()) if archivo_logo else None
+        if archivo_logo and logo is None:
+            st.caption(":material/error: No pudimos leer esa imagen. Probá con un PNG o JPG.")
 
 if archivo is not None and not st.session_state.usar_ejemplo:
     contenido, nombre = archivo.getvalue(), archivo.name
@@ -105,15 +138,15 @@ else:
     # ============================================================ Pantalla de bienvenida
     estilo.bienvenida()
     st.space("medium")
-    pasos = [("📂", "Subí tu archivo", "CSV, Excel o Parquet. Detecta solo el separador, el encoding, "
-              "los números con coma y las fechas."),
-             ("✨", "Explorá al instante", "KPIs con tendencia, gráficos que se arman solos, cruces entre "
-              "columnas y hallazgos en lenguaje natural."),
-             ("⬇️", "Exportá", "Descargá los datos filtrados y un reporte en Excel o CSV, listos para seguir "
-              "trabajando.")]
-    for i, (col, (icono, titulo, texto)) in enumerate(zip(st.columns(3), pasos)):
+    pasos = [("Datos", "Subí tu archivo", "CSV, Excel o Parquet. Detecta solo el separador, los números con coma "
+              "y las fechas."),
+             ("Ventas", "Mirá tus ventas", "Meta del mes, podio de vendedores, vitrina de productos y flujo entre "
+              "categorías."),
+             ("Análisis", "Entendé por qué", "Pareto, cascada, pronóstico y hallazgos escritos en lenguaje simple."),
+             ("Exportar", "Compartilo", "Reporte interactivo en HTML, Excel o CSV, con tu logo y tus colores en pantalla.")]
+    for col, (dibujo, titulo, texto) in zip(st.columns(4), pasos):
         with col:
-            estilo.paso(icono, titulo, texto, i)
+            estilo.paso(dibujo, titulo, texto)
     st.space("medium")
     _, centro, _ = st.columns([1, 2, 1])
     centro.button("Probar con datos de ejemplo", icon=":material/rocket_launch:", type="primary",
@@ -132,7 +165,7 @@ except Exception as error:  # red de seguridad: nunca mostrar un traceback al us
     st.stop()
 
 df = resultado.df
-tipos, (puntaje, alertas) = preparar(contenido, nombre)
+tipos, (puntaje, alertas), st.session_state["_orden_categorias"] = preparar(contenido, nombre)
 prefijo = hashlib.md5(contenido).hexdigest()[:8] + "_"  # estado de widgets propio de cada archivo
 df_filtrado, filtros_activos = filtros_sidebar(df, tipos, prefijo)
 
@@ -144,30 +177,47 @@ chips = [f"{formato_numero(len(df))} filas", f"{df.shape[1]} columnas",
          f"{len(tipos['numericas'])} numéricas · {len(tipos['categoricas'])} categóricas · {len(tipos['fechas'])} fechas"]
 if filtros_activos:
     chips.append(f"🔎 {filtros_activos} filtro{'s' if filtros_activos > 1 else ''} activo{'s' if filtros_activos > 1 else ''}")
-estilo.encabezado(nombre, chips)
+# La medida "estrella": manda en las tarjetas de arriba, en Ventas y en los hallazgos.
+promedios_sugeridos = sugerir_promedios(df, tipos["numericas"])
+estrella = elegir_principal(df, [c for c in tipos["numericas"] if c not in promedios_sugeridos])
+hay_ventas = ventas.es_venta(estrella)
+estilo.encabezado(nombre, chips, titulo_propio or ("Tablero de ventas" if hay_ventas else "Tablero de datos"), logo)
 st.space("small")
-
-with st.container(key="top"):
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Registros", formato_numero(len(df_filtrado)), height="stretch",
-              delta=f"-{formato_numero(len(df) - len(df_filtrado))} por filtros" if len(df_filtrado) < len(df) else None,
-              delta_color="off")
-    c2.metric("% del total", formato_pct(len(df_filtrado) / len(df)), height="stretch")
-    c3.metric("Valores vacíos", formato_numero(int(df_filtrado.isna().sum().sum())), height="stretch",
-              help="Cantidad de celdas sin dato en los registros filtrados.")
-    c4.metric("Calidad de datos", f"{puntaje}/100", height="stretch",
-              delta="Buena" if puntaje >= 85 else "Regular" if puntaje >= 65 else "Baja",
-              delta_color="normal" if puntaje >= 85 else "off" if puntaje >= 65 else "inverse",
-              delta_arrow="off", help="Mirá el detalle en la pestaña Calidad.")
 
 if df_filtrado.empty:
     st.warning("Ningún registro cumple los filtros. Probá ampliarlos o tocá **Limpiar filtros**.",
                icon=":material/filter_alt_off:")
     st.stop()
 
-tab_resumen, tab_analisis, tab_cruce, tab_calidad, tab_datos, tab_export = st.tabs([
-    ":material/dashboard: Resumen", ":material/insights: Análisis", ":material/compare_arrows: Cruzar columnas",
-    ":material/verified: Calidad", ":material/table_view: Datos", ":material/download: Exportar"])
+with st.container(key="top"):  # lo más importante primero: se tiene que entender en 5 segundos
+    c1, c2, c3, c4 = st.columns(4)
+    parcial = len(df_filtrado) < len(df)
+    if estrella:
+        total, total_archivo = df_filtrado[estrella].sum(), df[estrella].sum()
+        c1.metric("Ventas" if hay_ventas else f"Total · {estrella}", formato_numero(total), height="stretch",
+                  delta=f"{formato_pct(total / total_archivo)} del total" if parcial and total_archivo > 0 else None,
+                  delta_color="off", delta_arrow="off", help=f"Suma de la columna {md(estrella)}.")
+        c2.metric("Ticket promedio" if hay_ventas else f"Promedio · {estrella}",
+                  formato_numero(df_filtrado[estrella].mean()), height="stretch",
+                  help=f"Promedio de {md(estrella)} por registro.")
+    else:
+        c1.metric("Columnas", formato_numero(df.shape[1]), height="stretch")
+        c2.metric("Calidad de datos", f"{puntaje}/100", height="stretch")
+    c3.metric("Operaciones" if hay_ventas else "Registros", formato_numero(len(df_filtrado)), height="stretch",
+              delta=f"{formato_pct(len(df_filtrado) / len(df))} del archivo" if parcial else None,
+              delta_color="off", delta_arrow="off", help="Cantidad de filas con los filtros actuales.")
+    lider = None
+    if tipos["categoricas"]:
+        cat_lider = ventas.sugerir_vitrina(df, tipos["categoricas"])
+        grupos = df_filtrado.groupby(cat_lider)
+        aportes = grupos[estrella].sum() if estrella else grupos.size()
+        lider = (str(aportes.idxmax()), cat_lider) if not aportes.empty and aportes.max() > 0 else None
+    c4.metric("Lo que más pesa", lider[0] if lider else "—", height="stretch",
+              help=f"El valor de {md(lider[1])} con mayor aporte." if lider else None)
+
+# El menú queda en la dirección de la página (?menu=Ventas): se puede compartir el link a una sección.
+tab_resumen, tab_ventas, tab_analisis, tab_cruce, tab_calidad, tab_datos, tab_export = st.tabs(
+    [nombre_menu for nombre_menu, _ in estilo.MENU], key="menu", bind="query-params")
 
 col_fecha = tipos["fechas"][0] if tipos["fechas"] else None
 
@@ -178,7 +228,7 @@ with tab_resumen:
                               default=tipos["numericas"][:8], key=f"{prefijo}kpis")
         como_promedio = st.multiselect(
             "Mostrar como promedio en vez de total", kpis,
-            default=[c for c in sugerir_promedios(df, tipos["numericas"]) if c in kpis],
+            default=[c for c in promedios_sugeridos if c in kpis],
             help="Para columnas donde sumar no tiene sentido, como puntajes, precios o porcentajes.",
             key=f"{prefijo}kpis_promedio")
 
@@ -218,7 +268,7 @@ with tab_resumen:
             notas = []
             if "pronostico" in info:
                 futuro = info["pronostico"]
-                notas.append(f"🔮 Si sigue la tendencia, el próximo {info['etiqueta']} rondaría "
+                notas.append(f"🔮 Si sigue la tendencia, {con_articulo(info['etiqueta'], 'el próximo', 'la próxima')} rondaría "
                              f"**{formato_numero(futuro['valor'].iloc[0])}** (entre {formato_numero(futuro['bajo'].iloc[0])} "
                              f"y {formato_numero(futuro['alto'].iloc[0])}). Es una tendencia lineal, no una predicción exacta.")
             elif "Pronóstico" in extras:
@@ -261,6 +311,11 @@ with tab_resumen:
             seccion(f"Distribución de {num}")
             histograma(df_filtrado, num)
 
+# ================================================================ Ventas
+with tab_ventas:
+    ventas.pagina(df_filtrado, tipos, estrella, prefijo, lambda col, valor: aplicar_filtro(
+        col, next((v for v in df[col].dropna().unique() if str(v) == valor), valor), valor, prefijo))
+
 # ================================================================ Análisis avanzado
 def selector_medida(contenedor, clave: str):
     """Selector de medida que arranca en la columna principal (ventas, total, etc.)."""
@@ -278,7 +333,7 @@ with tab_analisis:
     st.caption("Visuales de análisis como los de Power BI, armados solos a partir de tus columnas. "
                "Todos respetan los filtros de la barra lateral.")
     if tipos["categoricas"]:
-        izquierda, derecha = st.columns(2) if col_fecha else (st.container(), None)
+        izquierda, derecha = st.columns([2, 3]) if col_fecha else (st.container(), None)
         with izquierda, st.container(key="card_a1", height="stretch"):
             st.markdown("##### :material/stacked_bar_chart: Pareto 80/20")
             st.caption("¿Pocas categorías explican casi todo? La línea amarilla acumula el porcentaje.")
@@ -318,7 +373,7 @@ with tab_analisis:
             medida_k = selector_medida(c1, "calendario_medida")
             agg_k = c2.selectbox("Cálculo", ["Suma", "Promedio"], key=f"{prefijo}calendario_agg",
                                  disabled=medida_k == SIN_VALOR)
-            st.caption("Cada celda es un día de la semana en un mes: más oscuro, más actividad.")
+            st.caption("Cada celda es un día de la semana en un mes: más intenso, más actividad.")
             seccion("Calendario de calor")
             conclusion(analisis.calendario(df_filtrado, col_fecha, medida_k, AGREGACIONES[agg_k]))
 
@@ -391,7 +446,9 @@ with tab_calidad:
         st.caption("60% completitud (celdas con dato), 20% filas sin duplicar y 20% columnas útiles. "
                    "Se calcula sobre el archivo completo, sin filtros.")
         nulos_pct = df.isna().mean().mean()
+        vacios = int(df.isna().sum().sum())
         st.markdown(f"- **Completitud:** {formato_pct(1 - nulos_pct, 1)}\n"
+                    f"- **Celdas vacías:** {formato_numero(vacios)}\n"
                     f"- **Filas duplicadas:** {formato_numero(int(df.duplicated().sum()))}\n"
                     f"- **Alertas:** {len(alertas)}")
     with derecha:
@@ -450,6 +507,7 @@ with tab_datos:
         n_filas = control.selectbox("Filas", [10, 50, 100, 500], key=f"{prefijo}n_filas")
         configuracion = {c: st.column_config.DateColumn(c, format="DD/MM/YYYY") for c in tipos["fechas"]}
         configuracion |= {c: st.column_config.NumberColumn(c, format="localized") for c in tipos["numericas"]}
+        configuracion |= {c: st.column_config.ImageColumn(c) for c in tipos["otras"] if es_link_imagen(df[c])}
         st.dataframe(df_filtrado.head(n_filas), width="stretch", hide_index=True, column_config=configuracion)
 
     with st.container(key="card_9"):

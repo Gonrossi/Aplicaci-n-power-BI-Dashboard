@@ -17,8 +17,9 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from utils.graficos import (COLOR_PRINCIPAL, ESCALA, PALETA, SIN_VALOR, _agrupar_otros, formato_numero,
-                            formato_pct, granularidad, mostrar)
+from utils import paletas
+from utils.graficos import (SIN_VALOR, _agrupar_otros, formato_numero,
+                            formato_pct, granularidad, mostrar, texto_legible)
 from utils.hallazgos import md
 
 DIAS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
@@ -47,7 +48,7 @@ def pareto(df: pd.DataFrame, cat: str, medida: str, maximo: int = 25) -> str | N
     acumulado = serie.cumsum() / serie.sum()
     n_80 = int((acumulado < 0.8).sum()) + 1  # cuántas categorías hacen falta para llegar al 80%
     visibles = serie.head(maximo)
-    colores = [COLOR_PRINCIPAL if i < n_80 else "#bfdbfe" for i in range(len(visibles))]
+    colores = [paletas.principal() if i < n_80 else paletas.con_alfa(paletas.principal(), 0.35) for i in range(len(visibles))]
     fig = go.Figure()
     fig.add_bar(x=visibles.index, y=visibles.values, marker_color=colores, marker_cornerradius=5, name=_nombre(medida),
                 hovertemplate="%{x}: %{y:,.2f}<extra></extra>")
@@ -67,7 +68,7 @@ def pareto(df: pd.DataFrame, cat: str, medida: str, maximo: int = 25) -> str | N
         return (f"El peso está bastante repartido: hacen falta **{n_80} de {len(serie)}** valores de "
                 f"**{md(cat)}** para llegar al 80% de {md(_nombre(medida))}. No hay un grupo chico que concentre todo.")
     return (f"**{n_80} de {len(serie)}** valores de **{md(cat)}** ({formato_pct(n_80 / len(serie))}) "
-            f"explican el **80%** de {md(_nombre(medida))}. Las barras azules son las que más pesan.")
+            f"explican el **80%** de {md(_nombre(medida))}. Las barras de color pleno son las que más pesan.")
 
 
 # ---------------------------------------------------------------- Cascada (waterfall)
@@ -107,11 +108,12 @@ def cascada(df: pd.DataFrame, col_fecha: str, cat: str, medida: str, maximo: int
         x=x, y=y, measure=["absolute"] + ["relative"] * len(cambio) + ["total"],
         text=[formato_numero(total_ant)] + [("+" if v > 0 else "") + formato_numero(v) for v in cambio]
         + [formato_numero(total_ult)], textposition="outside", cliponaxis=False, constraintext="none",
-        textfont=dict(size=12),
+        textfont=dict(size=11),
         increasing=dict(marker=dict(color="#14b8a6")), decreasing=dict(marker=dict(color=AMARILLO)),
-        totals=dict(marker=dict(color=AZUL_OSCURO)), connector=dict(line=dict(color="rgba(128,128,128,.35)", dash="dot")),
+        totals=dict(marker=dict(color="#64748b")), connector=dict(line=dict(color="rgba(128,128,128,.35)", dash="dot")),
         hovertemplate="%{x}: %{y:,.2f}<extra></extra>"))
-    fig.update_layout(showlegend=False, yaxis_title=_nombre(medida), xaxis_title=None)
+    fig.update_layout(showlegend=False, yaxis_title=None, xaxis_title=None)
+    fig.update_yaxes(showticklabels=False)  # cada barra ya lleva su número
     techo = max(np.cumsum(y[:-1]).max(), total_ult, total_ant)
     fig.update_yaxes(range=[0 if min(np.cumsum(y[:-1]).min(), total_ult) >= 0 else None, techo * 1.15])
     mostrar(fig, 420)
@@ -122,7 +124,7 @@ def cascada(df: pd.DataFrame, col_fecha: str, cat: str, medida: str, maximo: int
     motor = principal.idxmax() if variacion > 0 else principal.idxmin()
     sentido = "creció" if variacion > 0 else "cayó"
     pct = f" ({formato_pct(variacion / abs(total_ant), 1)})" if total_ant else ""
-    return (f"Del {etiqueta} {nombre(anterior)} al {nombre(ultimo)}, {md(_nombre(medida))} {sentido} "
+    return (f"De {nombre(anterior)} a {nombre(ultimo)}, {md(_nombre(medida))} {sentido} "
             f"**{formato_numero(abs(variacion))}**{pct}. Lo que más empujó fue **{md(motor)}** "
             f"({'+' if principal[motor] > 0 else ''}{formato_numero(principal[motor])}).")
 
@@ -147,7 +149,8 @@ def calendario(df: pd.DataFrame, col_fecha: str, medida: str, agregacion: str = 
     etiquetas = datos.drop_duplicates("_periodo").set_index("_periodo")["_nombre"]
     fig = go.Figure(go.Heatmap(
         z=tabla.values, x=[etiquetas[c] for c in tabla.columns], y=DIAS, xgap=3, ygap=3,
-        colorscale=[[0, "rgba(59,130,246,0.08)"], [0.35, "rgba(59,130,246,0.4)"], [0.7, "#3b82f6"], [1, "#1d4ed8"]],
+        colorscale=[[0, paletas.con_alfa(paletas.principal(), 0.08)], [0.5, paletas.con_alfa(paletas.principal(), 0.5)],
+                    [1, paletas.principal()]],
         hovertemplate="%{y} · %{x}: %{z:,.2f}<extra></extra>", colorbar=dict(thickness=12, outlinewidth=0)))
     fig.update_yaxes(autorange="reversed", showgrid=False)
     fig.update_xaxes(showgrid=False, type="category")
@@ -174,7 +177,8 @@ def descomposicion(df: pd.DataFrame, niveles: list[str], medida: str, forma: str
         st.info("No hay valores positivos para repartir.")
         return None
     argumentos = dict(path=[px.Constant("Total")] + niveles, values="valor", color=niveles[0],
-                      color_discrete_sequence=PALETA, color_discrete_map={"(?)": AZUL_OSCURO})
+                      color_discrete_map={**paletas.mapa_colores(niveles[0], resumen[niveles[0]].unique()),
+                                          "(?)": AZUL_OSCURO})
     if forma == "Sol":
         fig = px.sunburst(resumen, **argumentos)
         fig.update_traces(insidetextorientation="radial")
@@ -186,7 +190,7 @@ def descomposicion(df: pd.DataFrame, niveles: list[str], medida: str, forma: str
     fig.update_traces(texttemplate="<b>%{label}</b><br>%{value:,.0f} · %{percentRoot:.0%}",
                       hovertemplate="%{id}<br>%{value:,.2f} (%{percentRoot:.1%} del total)<extra></extra>",
                       marker_line=dict(color="rgba(255,255,255,.9)", width=1.5))
-    mostrar(fig, 520)
+    mostrar(texto_legible(fig), 520)
     con_nombre = resumen[~resumen[niveles].isin(["Otros", "(vacío)"]).any(axis=1)]  # "Otros" no dice nada
     hoja = (con_nombre if not con_nombre.empty else resumen).sort_values("valor", ascending=False).iloc[0]
     camino = " › ".join(md(hoja[c]) for c in niveles)
@@ -196,12 +200,12 @@ def descomposicion(df: pd.DataFrame, niveles: list[str], medida: str, forma: str
 
 # ---------------------------------------------------------------- Matriz dinámica
 def _color(valor: float, minimo: float, maximo: float) -> str:
-    """Más valor, azul más intenso (formato condicional de 'escala de colores')."""
+    """Más valor, color más intenso (formato condicional de 'escala de colores')."""
     if pd.isna(valor) or maximo == minimo:
         return ""
     t = (valor - minimo) / (maximo - minimo)
-    # Azul con transparencia: se ve bien tanto en modo claro como en oscuro.
-    fondo = f"background-color: rgba(37,99,235,{0.06 + 0.84 * t:.2f})"
+    # El color principal con transparencia: se ve bien tanto en modo claro como en oscuro.
+    fondo = f"background-color: {paletas.con_alfa(paletas.principal(), round(0.06 + 0.84 * t, 2))}"
     return fondo + ("; color: #ffffff" if t > 0.5 else "")
 
 

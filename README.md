@@ -9,6 +9,14 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 - **Carga flexible:** CSV con cualquier separador (`,` `;` tab `|`), encoding UTF-8, UTF-16 o Windows/Latin-1, y también Excel (`.xlsx`) y Parquet. Convierte solo los números escritos a la argentina (`$ 1.234,50`, `15%`) y las fechas (`15/06/2025`).
 - **Detección de tipos:** numérica, categórica, fecha o texto/ID. Los identificadores (número de cliente, DNI…) no se suman como KPI.
 - **Filtros automáticos** en la barra lateral: elegís por qué columnas filtrar, ves cuántos filtros hay activos y los limpiás con un botón.
+- **Menú ilustrado:** cada sección tiene su dibujo y queda en la dirección de la página (`?menu=Ventas`), así podés compartir el link a una sección.
+- **Sección Ventas**, inspirada en los tableros comerciales más usados:
+  - **Meta del período:** velocímetro contra una meta automática (que se ajusta a los filtros) o fija.
+  - **Podio** de vendedores, clientes o la categoría que elijas, con la variación del último período.
+  - **Vitrina:** una tarjeta con imagen por rubro o producto y un botón para filtrar. Si el CSV trae una columna con links a fotos, usa tus fotos.
+  - **Burbujas** (volumen contra valor), **rosa de estacionalidad**, **carrera de posiciones**, **flujo** (Sankey) y **embudo** si hay una columna de etapas.
+- **Paletas de colores** (Vibrante, Océano, Atardecer, Selva) que cambian toda la app. Cada categoría conserva su color en todos los gráficos, aunque filtres.
+- **Tu marca:** título y logo propios en el encabezado.
 - **Hallazgos automáticos** en lenguaje natural (categoría que más aporta, mejor mes, variación del último período, correlaciones, Pareto).
 - **KPIs con tendencia:** total o promedio, variación contra el período anterior y mini gráfico de evolución.
 - **Gráficos automáticos:** evolución en el tiempo con **pronóstico** de los próximos períodos y **marcado de anomalías**, ranking por categoría (Top 5/10/20, suma o promedio de cualquier medida) e histograma con mediana.
@@ -19,14 +27,16 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
   - **Árbol de descomposición:** abrí el total por varias categorías en cadena y profundizá con clics.
   - **Calendario de calor:** día de la semana × mes, para ver cuándo se concentra la actividad.
   - **Matriz dinámica:** tabla dinámica con totales y escala de colores (la "Matriz" de Power BI).
-- **Cruce de dos columnas** con varios tipos de gráfico (barras, cajas, treemap, dispersión con tendencia, densidad, matriz) y **mapa de correlaciones**.
+- **Cruce de dos columnas** con varios tipos de gráfico (barras, puntos, radar, cajas, violín, treemap, flujo, sol, dispersión con tendencia, densidad, matriz) y **mapa de correlaciones**.
 - **Calidad de datos:** puntaje de 0 a 100 y alertas de vacíos, duplicados, columnas constantes, IDs y valores atípicos.
 - **Detalle de columna** en un diálogo con sus estadísticas y su gráfico.
 - **Exportación** a Excel (`.xlsx`) o CSV, incluido un reporte completo con datos, resumen y alertas en 3 hojas.
 - **Reporte interactivo en HTML:** KPIs, hallazgos y todos los gráficos en un solo archivo que se abre en cualquier navegador (para mandar por mail o WhatsApp).
-- **Modo claro y oscuro** con tema propio (tipografía Inter, paleta índigo).
+- **Modo claro y oscuro** con tema propio (tipografía Inter).
 
-![Pestaña Análisis](docs/captura-analisis.png)
+![Sección Ventas](docs/captura-ventas.png)
+
+![Sección Análisis](docs/captura-analisis.png)
 
 ![Modo oscuro](docs/captura-oscuro.png)
 
@@ -38,6 +48,10 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 │   ├── columnas.py         ← detección de tipos, números y fechas
 │   ├── filtros.py          ← filtros de la barra lateral
 │   ├── graficos.py         ← KPIs, gráficos, pronóstico y plantilla visual de Plotly
+│   ├── ventas.py           ← sección Ventas: meta, podio, vitrina, burbujas, estacionalidad, carrera, flujo
+│   ├── paletas.py          ← paletas de colores y color fijo por categoría
+│   ├── ilustraciones.py    ← dibujos SVG: portada, menú y rubros
+│   ├── estilo.py           ← CSS y bloques visuales (encabezado, menú, tarjetas)
 │   ├── analisis.py         ← Pareto, cascada, árbol de descomposición, calendario y matriz
 │   ├── reporte.py          ← reporte HTML interactivo descargable
 │   ├── calidad.py          ← puntaje y alertas de calidad de datos
@@ -69,3 +83,4 @@ streamlit run app.py
 - [x] Fase 4: exportación y layout
 - [x] Fase 5: auditoría, calidad de datos, hallazgos automáticos y rediseño visual
 - [x] Fase 6: análisis avanzado (clic para filtrar, pronóstico, Pareto, cascada, árbol, calendario, matriz) y reporte HTML
+- [x] Fase 7: menú ilustrado, sección Ventas, paletas de colores, logo propio y más formas de gráfico

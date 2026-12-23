@@ -23,6 +23,14 @@ _PARECE_FECHA = re.compile(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2}:\d{2}|[A-Za
 _NOMBRE_ID = re.compile(r"(^id$|^id[_ ]|[_ ]id$|^cod(igo)?[_ ]|dni|cuit|cuil|uuid|legajo)", re.I)
 
 
+# Importes y cantidades: aunque no se repita ningún valor, no son un identificador (salvo "nro_venta" y similares).
+_NOMBRE_MEDIDA = re.compile(r"total|importe|monto|venta|ingreso|facturac|precio|costo|cantidad|revenue|amount|sales|price|"
+                            r"cost|quantity", re.I)
+_NOMBRE_NUMERO_DE = re.compile(r"(^|[_ ])(nro|num|numero|número|number|no|orden|order|ticket|factura)([_ ]|$)", re.I)
+# Links a fotos: https://.../producto.jpg (con o sin parámetros al final).
+_LINK_IMAGEN = re.compile(r"^https?://\S+\.(png|jpe?g|webp|gif)(\?\S*)?$", re.I)
+
+
 def _es_texto(serie: pd.Series) -> bool:
     return pd.api.types.is_object_dtype(serie) or pd.api.types.is_string_dtype(serie)
 
@@ -100,11 +108,21 @@ def convertir_fechas(df: pd.DataFrame) -> pd.DataFrame:
 def es_identificador(serie: pd.Series, nombre: str) -> bool:
     """Un ID: todos los valores distintos (y enteros o texto), o un nombre típico como 'id_cliente'."""
     valores = serie.dropna()
+    if (pd.api.types.is_numeric_dtype(serie) and _NOMBRE_MEDIDA.search(nombre) and not _NOMBRE_ID.search(nombre)
+            and not _NOMBRE_NUMERO_DE.search(nombre)):
+        return False
     if len(valores) < 20:
         return bool(_NOMBRE_ID.search(nombre)) and valores.is_unique
     unicos = valores.is_unique
     entero = pd.api.types.is_integer_dtype(serie) or _es_texto(serie)
     return (unicos and entero) or (bool(_NOMBRE_ID.search(nombre)) and valores.nunique() / len(valores) > 0.9)
+
+
+def es_link_imagen(serie: pd.Series) -> bool:
+    """True si la columna trae links a fotos (la "Dirección URL de la imagen" de Power BI)."""
+    valores = serie.dropna()
+    return (not valores.empty and _es_texto(serie)
+            and _proporcion(valores.astype(str).str.match(_LINK_IMAGEN), len(valores)) >= MIN_PROPORCION)
 
 
 def clasificar_columnas(df: pd.DataFrame) -> dict[str, list[str]]:
@@ -119,6 +137,8 @@ def clasificar_columnas(df: pd.DataFrame) -> dict[str, list[str]]:
         elif pd.api.types.is_numeric_dtype(serie):
             # Un número de cliente o de factura no se suma: va a "otras".
             tipos["otras" if es_identificador(serie, col) else "numericas"].append(col)
+        elif es_link_imagen(serie):
+            tipos["otras"].append(col)  # fotos: se muestran, no se filtran
         elif serie.nunique() <= MAX_CATEGORIAS:
             tipos["categoricas"].append(col)
         else:

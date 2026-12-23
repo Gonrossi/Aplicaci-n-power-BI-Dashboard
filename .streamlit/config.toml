@@ -6,7 +6,7 @@ headingFontWeights = [800, 700, 700, 600, 600, 600]
 baseRadius = "0.75rem"
 buttonRadius = "full"
 showWidgetBorder = true
-chartCategoricalColors = ["#3b82f6", "#14b8a6", "#facc15", "#06b6d4", "#0ea5e9", "#84cc16", "#1e3a8a", "#6366f1"]
+chartCategoricalColors = ["#2563eb", "#f2a600", "#e2498a", "#0aa5d6", "#f4633a", "#00a88f", "#7c4ddb", "#0aa84f"]
 
 [theme.light]
 primaryColor = "#1d4ed8"
