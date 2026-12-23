@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from html import escape
 
+import plotly.graph_objects as go
 import plotly.io as pio
 from plotly.offline import get_plotlyjs_version
 
@@ -83,6 +84,7 @@ def generar_html(nombre: str, chips: list[str], kpis: list[tuple[str, str, str |
     if figuras:
         partes.append("<h2>Gráficos</h2>")
         for titulo, fig in figuras:
+            fig = go.Figure(fig).update_layout(font_color="#475569")  # el reporte siempre va sobre fondo blanco
             cuerpo = pio.to_html(fig, full_html=False, include_plotlyjs=False,
                                  config={"displaylogo": False, "responsive": True})
             partes.append(f"<div class='grafico'><h3>{escape(titulo)}</h3>{cuerpo}</div>")

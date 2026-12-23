@@ -10,12 +10,9 @@ import plotly.graph_objects as go
 import plotly.io as pio
 import streamlit as st
 
+from utils import paletas
 from utils.columnas import tipo_de
 
-# Paleta categórica (la misma que `chartCategoricalColors` en .streamlit/config.toml).
-PALETA = ["#3b82f6", "#14b8a6", "#facc15", "#06b6d4", "#0ea5e9", "#84cc16", "#1e3a8a", "#6366f1"]
-COLOR_PRINCIPAL = PALETA[0]
-ESCALA = ["#eff6ff", "#93c5fd", "#3b82f6", "#1e3a8a"]          # secuencial (más = más oscuro)
 DIVERGENTE = ["#eab308", "#fef9c3", "#f1f5f9", "#bfdbfe", "#1d4ed8"]  # -1 amarillo · 0 gris · +1 azul
 FUENTE = "Inter, system-ui, sans-serif"
 MAX_BARRAS = 10  # más categorías que esto se agrupan en "Otros"
@@ -26,7 +23,6 @@ SIN_VALOR = "(cantidad de registros)"
 # (así se ven bien tanto en modo claro como en modo oscuro).
 pio.templates["dashboard"] = go.layout.Template(layout=go.Layout(
     font=dict(family=FUENTE, size=13, color="#64748b"),  # gris medio: se lee en claro y en oscuro
-    colorway=PALETA,
     paper_bgcolor="rgba(0,0,0,0)",
     plot_bgcolor="rgba(0,0,0,0)",
     hoverlabel=dict(font_family=FUENTE, namelength=-1),
@@ -58,9 +54,10 @@ def formato_pct(valor: float, decimales: int = 0) -> str:
     return _a_formato_ar(f"{valor:.{decimales}%}")
 
 
-def _estilo(fig, alto: int = 360):
+def _estilo(fig, alto: int = 360, margen: int = 8):
     """Estilo común: plantilla propia, sin título interno, márgenes chicos."""
-    fig.update_layout(template="dashboard", height=alto, margin=dict(l=8, r=8, t=8, b=8))
+    fig.update_layout(template="dashboard", height=alto, margin=dict(l=margen, r=margen, t=margen, b=margen),
+                      colorway=paletas.colores(), font_color=paletas.color_texto())
     if fig.layout.legend.orientation is None:  # leyenda arriba, salvo que el gráfico ya elija otra
         fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None))
     return fig
@@ -71,33 +68,22 @@ def seccion(titulo: str | None):
     st.session_state["_seccion"] = titulo
 
 
-def mostrar(fig, alto: int = 360, key: str | None = None, al_seleccionar=None):
+def mostrar(fig, alto: int = 360, key: str | None = None, al_seleccionar=None, margen: int = 8):
     """Dibuja el gráfico con el estilo común y lo guarda para el reporte descargable.
 
     Con `al_seleccionar` el gráfico se vuelve clickeable: tocar una barra dispara esa función
     (así armamos el filtrado cruzado, como cuando hacés clic en un visual de Power BI).
     """
-    _estilo(fig, alto)
+    _estilo(fig, alto, margen)
     reporte = st.session_state.get("_reporte")
     if reporte is not None and st.session_state.get("_seccion"):
         reporte.append((st.session_state["_seccion"], fig))
         st.session_state["_seccion"] = None  # un gráfico por sección
     extra = {"on_select": al_seleccionar, "selection_mode": "points"} if al_seleccionar else {}
     st.plotly_chart(fig, width="stretch", theme=None, key=key,
-                    config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"]}, **extra)
-
-
-def _degrade_barras(n: int) -> list[str]:
-    """Colores de índigo claro (barra más chica) a violeta/rosa intenso (barra más grande)."""
-    inicio, fin = np.array([191, 219, 254]), np.array([37, 99, 235])
-    if n <= 1:
-        return ["#0ea5e9"]
-    colores = []
-    for i in range(n):
-        r, g, b = (inicio + (fin - inicio) * i / (n - 1)).astype(int)
-        colores.append(f"rgb({r},{g},{b})")
-    colores[-1] = "#06b6d4"  # la más alta se destaca en rosa
-    return colores
+                    config={"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2d"],
+                            # La cámara del gráfico baja un PNG al triple de resolución, para presentaciones.
+                            "toImageButtonOptions": {"format": "png", "scale": 3, "filename": "grafico"}}, **extra)
 
 
 def _agrupar_otros(serie: pd.Series, n: int = MAX_BARRAS) -> pd.Series:
@@ -124,6 +110,11 @@ def granularidad(fechas: pd.Series) -> tuple[str, str]:
     if dias <= 365 * 3:
         return "MS", "mes"
     return "QS", "trimestre"
+
+
+def con_articulo(etiqueta: str, masculino: str, femenino: str) -> str:
+    """Concordancia: 'el último mes' pero 'la última semana'."""
+    return f"{femenino if etiqueta == 'semana' else masculino} {etiqueta}"
 
 
 # ---------------------------------------------------------------- KPIs
@@ -202,9 +193,8 @@ def barras_categoria(df: pd.DataFrame, col: str, valor: str = SIN_VALOR, agregac
     resumen = resumen.sort_values(eje)
     resumen[col] = resumen[col].astype(str)
     etiquetas = [formato_numero(v) for v in resumen[eje]]
-    # Resaltamos la barra más alta y las demás quedan en un tono más suave.
-    colores = _degrade_barras(len(resumen))
-    fig = go.Figure(go.Bar(x=resumen[eje], y=resumen[col], orientation="h", marker_color=colores,
+    colores = paletas.mapa_colores(col, resumen[col])  # el mismo color que en la dona y el resto
+    fig = go.Figure(go.Bar(x=resumen[eje], y=resumen[col], orientation="h", marker_color=resumen[col].map(colores),
                            marker_cornerradius=6, text=etiquetas, textposition="outside",
                            cliponaxis=False, hovertemplate="%{y}: %{x:,.2f}<extra></extra>"))
     fig.update_layout(yaxis_title=None, xaxis_title=eje, xaxis_showticklabels=False)
@@ -220,13 +210,14 @@ def dona_categoria(df: pd.DataFrame, col: str, valor: str | None = None, top: in
     if serie.empty:
         st.info("No hay valores positivos para repartir.")
         return
+    colores = list(paletas.mapa_colores(col, serie.index).values())
     fig = go.Figure(go.Pie(labels=serie.index, values=serie.values, hole=0.62, sort=False,
-                           marker=dict(colors=PALETA, line=dict(color="rgba(255,255,255,0.9)", width=2)),
-                           textinfo="percent", textfont=dict(color="white", size=12),
+                           marker=dict(colors=colores, line=dict(color="rgba(255,255,255,0.9)", width=2)),
+                           textinfo="percent", textposition="inside", textfont=dict(color=[paletas.tinta(c) for c in colores], size=13),
                            hovertemplate="%{label}: %{value:,.2f} (%{percent})<extra></extra>"))
     fig.add_annotation(text=f"<b>{formato_numero(serie.sum())}</b><br><span style='font-size:12px'>"
                             f"{valor if valor else 'registros'}</span>",
-                       showarrow=False, font=dict(size=20, color=COLOR_PRINCIPAL))
+                       showarrow=False, font=dict(size=20))
     fig.update_layout(legend=dict(orientation="h", yanchor="top", y=-0.02, x=0.5, xanchor="center"))
     mostrar(fig, alto=380)
 
@@ -249,8 +240,7 @@ def histograma(df: pd.DataFrame, col: str):
     conteos, bordes = np.histogram(valores, bins=bins)
     centros = (bordes[:-1] + bordes[1:]) / 2
     fig = go.Figure(go.Bar(x=centros, y=conteos, width=np.diff(bordes) * 0.94,
-                           marker=dict(color=conteos, colorscale=[[0, "#bfdbfe"], [0.5, "#60a5fa"], [1, "#2563eb"]],
-                                       cornerradius=4), customdata=np.stack([bordes[:-1], bordes[1:]], axis=1),
+                           marker=dict(color=paletas.principal(), cornerradius=4), customdata=np.stack([bordes[:-1], bordes[1:]], axis=1),
                            hovertemplate="%{customdata[0]:,.2f} a %{customdata[1]:,.2f}: %{y} registros<extra></extra>"))
     mediana = float(np.median(valores))
     fig.add_vline(x=mediana, line_dash="dot", line_color="#eab308",
@@ -281,18 +271,19 @@ def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agre
     else:
         serie = agrupado[col_valor].agg(agregacion).reset_index()
         y = col_valor
+    color = paletas.principal()
     fig = go.Figure(go.Scatter(
-        x=serie[col_fecha], y=serie[y], mode="lines+markers", line=dict(width=2.5, color=COLOR_PRINCIPAL, shape="spline",
+        x=serie[col_fecha], y=serie[y], mode="lines+markers", line=dict(width=2.5, color=color, shape="spline",
                                                                         smoothing=0.6),
-        marker=dict(size=7, color=COLOR_PRINCIPAL, line=dict(width=2, color="white")),
+        marker=dict(size=7, color=color, line=dict(width=2, color="white")),
         fill="tozeroy" if area else None, name=y,
-        fillgradient=dict(type="vertical", colorscale=[[0, "rgba(6,182,212,0.0)"], [0.5, "rgba(14,165,233,0.12)"],
-                                                         [1, "rgba(59,130,246,0.38)"]]) if area else None))
+        fillgradient=dict(type="vertical", colorscale=[[0, paletas.con_alfa(color, 0.0)], [0.5, paletas.con_alfa(color, 0.12)],
+                                                         [1, paletas.con_alfa(color, 0.38)]]) if area else None))
     # Marcamos el pico para que salte a la vista.
     if len(serie) > 2 and serie[y].notna().any():
         pico = serie.loc[serie[y].idxmax()]
         fig.add_annotation(x=pico[col_fecha], y=pico[y], text=f"Pico: {formato_numero(pico[y])}",
-                           showarrow=True, arrowhead=0, ay=-30, font_color=COLOR_PRINCIPAL)
+                           showarrow=True, arrowhead=0, ay=-30)
     valores = serie.set_index(col_fecha)[y].astype(float)
     if anomalias:
         puntos = detectar_anomalias(valores)
@@ -376,19 +367,63 @@ def mapa_correlaciones(df: pd.DataFrame, numericas: list[str]) -> tuple[str, str
     return a, b, float(valor)
 
 
+# ---------------------------------------------------------------- Formas compartidas
+def estilo_polar() -> dict:
+    """Ejes circulares discretos para el radar y la rosa."""
+    linea = "rgba(128,128,128,.22)"
+    return dict(bgcolor="rgba(0,0,0,0)", radialaxis=dict(gridcolor=linea, linecolor="rgba(0,0,0,0)", nticks=4, angle=90,
+                                                         tickangle=90, tickfont_size=10),
+                angularaxis=dict(gridcolor=linea, linecolor=linea, direction="clockwise", rotation=90))
+
+
+def texto_legible(fig):
+    """Treemap, sol y árbol: texto blanco u oscuro según el color de cada bloque."""
+    fig.for_each_trace(lambda t: t.update(textfont_color=[paletas.tinta(c) if str(c).startswith("#") else "#ffffff"
+                                                          for c in t.marker.colors]))
+    return fig
+
+
+def figura_flujo(df: pd.DataFrame, niveles: list[str], valor: str | None = None) -> go.Figure:
+    """Diagrama de flujo (Sankey): cómo se reparte el total de una categoría a la siguiente.
+
+    Las columnas de `niveles` tienen que venir agrupadas y como texto (ver `_agrupar_otros`).
+    """
+    nombres, tonos, indice = [], [], {}
+    for n, col in enumerate(niveles):
+        presentes = df[col].value_counts().index
+        for nombre, color in paletas.mapa_colores(col, presentes).items():
+            indice[(n, nombre)] = len(nombres)
+            nombres.append(nombre)
+            tonos.append(color)
+    origen, destino, ancho, cintas = [], [], [], []
+    for n, (desde, hasta) in enumerate(zip(niveles, niveles[1:])):
+        grupos = df.groupby([desde, hasta])
+        serie = grupos[valor].sum() if valor else grupos.size()
+        for (a, b), v in serie[serie > 0].items():
+            origen.append(indice[(n, a)])
+            destino.append(indice[(n + 1, b)])
+            ancho.append(v)
+            cintas.append(paletas.con_alfa(tonos[indice[(n, a)]], 0.38))
+    return go.Figure(go.Sankey(
+        node=dict(label=nombres, color=tonos, pad=18, thickness=20, line_width=0,
+                  hovertemplate="%{label}: %{value:,.2f}<extra></extra>"),
+        link=dict(source=origen, target=destino, value=ancho, color=cintas,
+                  hovertemplate="%{source.label} → %{target.label}: %{value:,.2f}<extra></extra>")))
+
+
 # ---------------------------------------------------------------- Cruce de dos columnas
 def tipos_de_grafico(tx: str, ty: str) -> list[str]:
     """Qué gráficos tienen sentido para cada combinación de tipos (x siempre categoría o fecha)."""
     if (tx, ty) == ("numericas", "numericas"):
         return ["Dispersión", "Densidad"]
     if (tx, ty) == ("categoricas", "numericas"):
-        return ["Barras", "Cajas", "Treemap"]
+        return ["Barras", "Puntos", "Radar", "Cajas", "Violín", "Treemap"]
     if (tx, ty) == ("fechas", "numericas"):
         return ["Línea", "Barras"]
     if (tx, ty) == ("fechas", "categoricas"):
-        return ["Líneas", "Área apilada"]
+        return ["Líneas", "Área apilada", "Columnas apiladas"]
     if (tx, ty) == ("categoricas", "categoricas"):
-        return ["Matriz", "Barras apiladas", "Treemap"]
+        return ["Matriz", "Barras apiladas", "Flujo", "Sol", "Treemap"]
     return []
 
 
@@ -419,7 +454,7 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
             muestra = muestra.sample(5000, random_state=0)
             st.caption("Se muestran 5.000 puntos al azar para que el gráfico sea rápido.")
         if tipo_grafico == "Dispersión":
-            fig = px.scatter(muestra, x=x, y=y, opacity=0.55, color_discrete_sequence=[COLOR_PRINCIPAL])
+            fig = px.scatter(muestra, x=x, y=y, opacity=0.55, color_discrete_sequence=[paletas.principal()])
             fig.update_traces(marker_size=8, marker_line_width=1, marker_line_color="white")
             # Línea de tendencia (regresión lineal) calculada con numpy, sin librerías extra.
             if muestra[x].nunique() > 1:
@@ -428,7 +463,7 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
                 fig.add_scatter(x=xs, y=pendiente * xs + ordenada, mode="lines", name="Tendencia",
                                 line=dict(color="#eab308", width=2.5, dash="dash"))
         else:
-            fig = px.density_heatmap(muestra, x=x, y=y, nbinsx=30, nbinsy=30, color_continuous_scale=ESCALA)
+            fig = px.density_heatmap(muestra, x=x, y=y, nbinsx=30, nbinsy=30, color_continuous_scale=paletas.escala())
         mostrar(fig, 440)
         correlacion = muestra[x].corr(muestra[y])
         if pd.notna(correlacion):
@@ -437,24 +472,52 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
 
     elif tx == "categoricas" and ty == "numericas":
         datos = df.assign(**{x: _agrupar_otros(df[x]).fillna("(vacío)").astype(str)})
-        if tipo_grafico == "Cajas":
+        colores = paletas.mapa_colores(x, datos[x].unique())
+        if tipo_grafico in ("Cajas", "Violín"):
             orden = datos.groupby(x)[y].median().sort_values(ascending=False).index.tolist()
-            fig = px.box(datos, x=x, y=y, color=x, category_orders={x: orden},
-                         color_discrete_sequence=PALETA, points=False)
+            opciones_px = dict(x=x, y=y, color=x, category_orders={x: orden}, color_discrete_map=colores, points=False)
+            fig = px.box(datos, **opciones_px) if tipo_grafico == "Cajas" else px.violin(datos, box=True, **opciones_px)
+            if tipo_grafico == "Violín":
+                fig.update_traces(spanmode="hard")  # la figura no se estira más allá de los datos reales
             fig.update_layout(showlegend=False)
             mostrar(fig, 440)
-            st.caption("Cada caja muestra dónde está la mitad central de los valores; la línea es la mediana.")
+            st.caption("Cada caja muestra dónde está la mitad central de los valores; la línea es la mediana."
+                       if tipo_grafico == "Cajas" else
+                       "Donde la figura es más ancha hay más registros; la caja de adentro es la mitad central.")
+        elif tipo_grafico == "Radar":
+            resumen = datos.groupby(x)[y].agg(agregacion).sort_values(ascending=False).drop("Otros", errors="ignore")
+            if len(resumen) < 3:
+                st.info("El radar necesita al menos tres categorías.")
+                return
+            fig = go.Figure(go.Scatterpolar(
+                r=[*resumen.values, resumen.iloc[0]], theta=[*resumen.index, resumen.index[0]], fill="toself",
+                fillcolor=paletas.con_alfa(paletas.principal(), 0.22), line=dict(color=paletas.principal(), width=3),
+                marker=dict(size=11, color=[colores[c] for c in [*resumen.index, resumen.index[0]]],
+                            line=dict(width=2, color="white")), mode="lines+markers",
+                hovertemplate="%{theta}: %{r:,.2f}<extra></extra>"))
+            fig.update_layout(polar=estilo_polar(), showlegend=False)
+            mostrar(fig, 460, margen=36)
         elif tipo_grafico == "Treemap":
             resumen = datos.groupby(x)[y].agg(agregacion).reset_index()
             resumen = resumen[resumen[y] > 0]
-            fig = px.treemap(resumen, path=[x], values=y, color=y, color_continuous_scale=ESCALA)
+            fig = px.treemap(resumen, path=[x], values=y, color=x, color_discrete_map=colores)
             fig.update_traces(texttemplate="<b>%{label}</b><br>%{value:,.4~g}", marker_cornerradius=6)
-            mostrar(fig, 440)
+            mostrar(texto_legible(fig), 440)
         else:
             resumen = datos.groupby(x)[y].agg(agregacion).reset_index().sort_values(y)
-            fig = px.bar(resumen, x=y, y=x, orientation="h", text=[formato_numero(v) for v in resumen[y]])
-            fig.update_traces(marker_cornerradius=6, textposition="outside", cliponaxis=False,
-                              marker_color=_degrade_barras(len(resumen)))
+            etiquetas = [formato_numero(v) for v in resumen[y]]
+            tonos = resumen[x].map(colores)
+            if tipo_grafico == "Puntos":  # "lollipop": un punto grande al final de una línea fina
+                fig = go.Figure(go.Bar(x=resumen[y], y=resumen[x], orientation="h", width=0.09, marker_color=tonos,
+                                       hoverinfo="skip"))
+                fig.add_scatter(x=resumen[y], y=resumen[x], mode="markers+text", text=[f"   {e}" for e in etiquetas],
+                                textposition="middle right", cliponaxis=False,
+                                marker=dict(size=20, color=tonos, line=dict(width=2, color="white")),
+                                hovertemplate="%{y}: %{x:,.2f}<extra></extra>")
+                fig.update_layout(showlegend=False, xaxis_title=y)
+            else:
+                fig = px.bar(resumen, x=y, y=x, orientation="h", text=etiquetas)
+                fig.update_traces(marker_cornerradius=6, textposition="outside", cliponaxis=False, marker_color=tonos)
             fig.update_layout(yaxis_title=None)
             _espacio_etiquetas(fig, resumen[y])
             mostrar(fig, max(260, 34 * len(resumen) + 60))
@@ -464,7 +527,7 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
             datos = df.dropna(subset=[x])
             frecuencia, etiqueta = granularidad(datos[x])
             serie = datos.groupby(pd.Grouper(key=x, freq=frecuencia))[y].agg(agregacion).reset_index()
-            fig = px.bar(serie, x=x, y=y, color_discrete_sequence=[COLOR_PRINCIPAL])
+            fig = px.bar(serie, x=x, y=y, color_discrete_sequence=[paletas.principal()])
             fig.update_traces(marker_cornerradius=4)
             fig.update_layout(xaxis_title=f"{x} (por {etiqueta})")
             mostrar(fig, 420)
@@ -478,9 +541,9 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
         serie = (datos.groupby([pd.Grouper(key=x, freq=frecuencia), y]).size()
                  .rename("Registros").reset_index())
         orden = datos[y].value_counts().index.tolist()
-        grafico = px.area if tipo_grafico == "Área apilada" else px.line
+        grafico = {"Área apilada": px.area, "Columnas apiladas": px.bar}.get(tipo_grafico, px.line)
         fig = grafico(serie, x=x, y="Registros", color=y, category_orders={y: orden},
-                      color_discrete_sequence=PALETA)
+                      color_discrete_map=paletas.mapa_colores(y, orden))
         if tipo_grafico == "Líneas":
             fig.update_traces(line_width=2.5, mode="lines+markers", marker_size=6)
         fig.update_layout(xaxis_title=f"{x} (por {etiqueta})", hovermode="x unified")
@@ -492,17 +555,25 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
                              y: _agrupar_otros(df[y]).fillna("(vacío)").astype(str)})
         if tipo_grafico == "Barras apiladas":
             conteo = datos.groupby([x, y]).size().rename("Registros").reset_index()
-            fig = px.bar(conteo, x=x, y="Registros", color=y, color_discrete_sequence=PALETA)
+            fig = px.bar(conteo, x=x, y="Registros", color=y,
+                         color_discrete_map=paletas.mapa_colores(y, conteo[y].unique()))
             fig.update_traces(marker_cornerradius=3)
             mostrar(fig, 440)
-        elif tipo_grafico == "Treemap":
+        elif tipo_grafico == "Flujo":
+            mostrar(figura_flujo(datos, [x, y]), 460)
+            st.caption("El ancho de cada cinta es la cantidad de registros que comparten las dos categorías.")
+        elif tipo_grafico in ("Treemap", "Sol"):
             conteo = datos.groupby([x, y]).size().rename("Registros").reset_index()
-            fig = px.treemap(conteo, path=[x, y], values="Registros", color=x, color_discrete_sequence=PALETA)
-            fig.update_traces(marker_cornerradius=6)
-            mostrar(fig, 480)
+            grafico = px.treemap if tipo_grafico == "Treemap" else px.sunburst
+            fig = grafico(conteo, path=[x, y], values="Registros", color=x,
+                          color_discrete_map=paletas.mapa_colores(x, conteo[x].unique()))
+            if tipo_grafico == "Treemap":
+                fig.update_traces(marker_cornerradius=6)
+            fig.update_traces(marker_line=dict(color="rgba(255,255,255,.9)", width=1.5))
+            mostrar(texto_legible(fig), 480)
         else:
             # Matriz de calor: cuántos registros hay en cada combinación (como una matriz de Power BI).
             tabla = pd.crosstab(datos[y], datos[x])
-            fig = px.imshow(tabla, text_auto=True, aspect="auto", color_continuous_scale=ESCALA)
+            fig = px.imshow(tabla, text_auto=True, aspect="auto", color_continuous_scale=paletas.escala())
             fig.update_layout(coloraxis_colorbar=dict(title="Registros", thickness=12))
             mostrar(fig, max(300, 40 * len(tabla) + 80))

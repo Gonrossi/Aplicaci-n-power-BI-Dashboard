@@ -8,7 +8,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from utils.graficos import formato_numero, formato_pct, granularidad
+from utils.graficos import con_articulo, formato_numero, formato_pct, granularidad
 
 _MARKDOWN = re.compile(r"([\\`*_{}\[\]<>#|~$])")
 
@@ -65,13 +65,13 @@ def generar(df: pd.DataFrame, tipos: dict[str, list[str]], principal: str | None
             if len(serie) >= 3:
                 pico = serie.idxmax()
                 hallazgos.append((":material/trending_up:",
-                                  f"El mejor {etiqueta} fue **{_fecha(pico, etiqueta)}**, con "
+                                  f"{con_articulo(etiqueta, 'El mejor', 'La mejor')} fue **{_fecha(pico, etiqueta)}**, con "
                                   f"{nombre} en **{formato_numero(serie.max())}**."))
             if len(serie) >= 2 and serie.iloc[-2]:
                 cambio = (serie.iloc[-1] - serie.iloc[-2]) / abs(serie.iloc[-2])
                 verbo = "subió" if cambio >= 0 else "bajó"
                 hallazgos.append((":material/trending_up:" if cambio >= 0 else ":material/trending_down:",
-                                  f"En el último {etiqueta} ({_fecha(serie.index[-1], etiqueta)}) {nombre} "
+                                  f"En {con_articulo(etiqueta, 'el último', 'la última')} ({_fecha(serie.index[-1], etiqueta)}) {nombre} "
                                   f"**{verbo} {formato_pct(abs(cambio))}** respecto al anterior."))
 
     # 3) Relación más fuerte entre dos columnas numéricas.
