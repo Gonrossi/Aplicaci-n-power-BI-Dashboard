@@ -77,6 +77,20 @@ _CSS = """
 .st-key-top [data-testid="stMetricDelta"] { background: rgba(255,255,255,.2) !important; }
 .st-key-top [data-testid="stMetricDelta"] svg { fill: #fff; }
 
+/* Los números nunca se cortan: si no entran, bajan de renglón, y con poco ancho las tarjetas van de a dos.
+   Se mide el ancho del tablero y no el de la ventana, porque la barra lateral abierta le saca lugar. */
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] *, [data-testid="stMetricLabel"] p {
+  white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: break-word; }
+[data-testid="stMetricValue"] { line-height: 1.2; }
+.st-key-top, .st-key-kpis { container-type: inline-size; }
+@container (max-width: 900px) {
+  [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { flex: 1 1 calc(50% - 1rem); min-width: calc(50% - 1rem); }
+}
+@container (max-width: 380px) {
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { flex-basis: 100%; min-width: 100%; }
+}
+
 /* Menú: las pestañas son tarjetas con un dibujo, un título y una ayuda corta */
 .stTabs [role="tablist"] { gap: .7rem; padding: .5rem .25rem 1rem; border-bottom: none; width: 100%; overflow-x: auto; }
 .stTabs [role="tablist"]::after, .stTabs [role="tablist"]::before { display: none; }
