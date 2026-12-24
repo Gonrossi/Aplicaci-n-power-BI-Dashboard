@@ -21,6 +21,7 @@ import streamlit as st
 from utils import ilustraciones, paletas
 from utils.analisis import DIAS, MESES
 from utils.columnas import es_link_imagen
+from utils.estilo import tarjeta
 from utils.graficos import (SIN_VALOR, _agrupar_otros, estilo_polar, figura_flujo, formato_numero, formato_pct,
                             granularidad, mostrar, seccion)
 from utils.hallazgos import md
@@ -401,15 +402,15 @@ def pagina(df: pd.DataFrame, tipos: dict[str, list[str]], principal: str | None,
     else:
         izquierda = derecha = st.container()
     if col_fecha:
-        with izquierda, st.container(key="card_v1", height="stretch"):
+        with izquierda, tarjeta("card_v1", height="stretch"):
             _titulo("🎯 Meta del período", "¿Cómo viene el último período contra el objetivo?")
             meta(df, col_fecha, medida, prefijo)
     if dimension:
-        with derecha, st.container(key="card_v2", height="stretch"):
+        with derecha, tarjeta("card_v2", height="stretch"):
             _titulo(f"🏆 Podio por {md(dimension)}", "Quién aporta más con los filtros actuales.")
             podio(df, dimension, medida, col_fecha)
 
-        with st.container(key="card_v3"):
+        with tarjeta("card_v3"):
             cabecera, control = st.columns([3, 1], vertical_alignment="bottom")
             with cabecera:
                 _titulo("🛍️ Vitrina", "Tocá «Ver solo esto» para filtrar todo el tablero. Si tu archivo trae una columna "
@@ -422,13 +423,13 @@ def pagina(df: pd.DataFrame, tipos: dict[str, list[str]], principal: str | None,
 
     izquierda, derecha = st.columns(2) if col_fecha and dimension else (st.container(), st.container())
     if dimension:
-        with izquierda, st.container(key="card_v4", height="stretch"):
+        with izquierda, tarjeta("card_v4", height="stretch"):
             _titulo("🫧 Volumen contra valor", "A la derecha, más registros. Arriba, promedio más alto. "
                                               "Burbuja más grande, mayor total.")
             seccion(f"Volumen contra valor por {dimension}")
             _conclusion(burbujas(df, dimension, medida))
     if col_fecha:
-        with derecha, st.container(key="card_v5", height="stretch"):
+        with derecha, tarjeta("card_v5", height="stretch"):
             _titulo("🌸 Estacionalidad", "Cuanto más largo el pétalo, más fuerte ese momento.")
             por = st.segmented_control("Ver por", ["Mes", "Día de la semana"], default="Mes", required=True,
                                        key=f"{prefijo}rosa_por", label_visibility="collapsed")
@@ -436,14 +437,14 @@ def pagina(df: pd.DataFrame, tipos: dict[str, list[str]], principal: str | None,
             _conclusion(rosa(df, col_fecha, medida, por))
 
     if col_fecha and dimension:
-        with st.container(key="card_v6"):
+        with tarjeta("card_v6"):
             _titulo(f"🏁 Carrera por el primer puesto: {md(dimension)}", "El puesto en cada período. "
                                                                        "Cuando dos líneas se cruzan, uno pasó al otro.")
             seccion(f"Carrera de posiciones por {dimension}")
             _conclusion(carrera(df, col_fecha, dimension, medida))
 
     if len(categoricas) >= 2:
-        with st.container(key="card_v7"):
+        with tarjeta("card_v7"):
             _titulo("🌊 Flujo", "Seguí las cintas para ver cómo se reparte el total de una categoría a la siguiente.")
             niveles = st.multiselect("Recorrido (en orden)", categoricas, default=categoricas[:3], max_selections=4,
                                      key=f"{prefijo}flujo_niveles")
@@ -456,7 +457,7 @@ def pagina(df: pd.DataFrame, tipos: dict[str, list[str]], principal: str | None,
 
     etapas = columna_etapas(categoricas)
     if etapas:
-        with st.container(key="card_v8"):
+        with tarjeta("card_v8"):
             _titulo(f"🔻 Embudo por {md(etapas)}", "Cuántos registros hay en cada etapa.")
             seccion(f"Embudo por {etapas}")
             _conclusion(embudo(df, etapas))

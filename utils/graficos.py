@@ -18,6 +18,7 @@ FUENTE = "Inter, system-ui, sans-serif"
 MAX_BARRAS = 10  # más categorías que esto se agrupan en "Otros"
 AGREGACIONES = {"Suma": "sum", "Promedio": "mean", "Mediana": "median", "Conteo": "count"}
 SIN_VALOR = "(cantidad de registros)"
+CONTEO = "Cantidad de registros"  # nombre de la columna calculada; no "Registros", que puede venir en el archivo
 
 # Plantilla única: todos los gráficos comparten fuente, paleta y fondo transparente
 # (así se ven bien tanto en modo claro como en modo oscuro).
@@ -185,8 +186,8 @@ def barras_categoria(df: pd.DataFrame, col: str, valor: str = SIN_VALOR, agregac
     """Ranking de categorías: cantidad de registros, o suma/promedio de una columna numérica."""
     datos = df.assign(**{col: _agrupar_otros(df[col], top).fillna("(vacío)")})
     if valor == SIN_VALOR:
-        resumen = datos[col].value_counts().rename("Registros").reset_index()
-        eje = "Registros"
+        resumen = datos[col].value_counts().rename(CONTEO).reset_index()
+        eje = CONTEO
     else:
         resumen = datos.groupby(col)[valor].agg(agregacion).reset_index()
         eje = valor
@@ -232,8 +233,10 @@ def histograma(df: pd.DataFrame, col: str):
     if valores.size == 0:
         st.info("No hay valores para graficar.")
         return
-    if np.all(np.mod(valores, 1) == 0) and np.unique(valores).size <= 40:
-        # Enteros con pocos valores (cantidades, puntajes): una barra por valor, sin huecos raros.
+    if np.all(np.mod(valores, 1) == 0) and valores.max() - valores.min() <= 40:
+        # Enteros en un rango corto (cantidades, puntajes): una barra por valor, sin huecos raros.
+        # Miramos el rango y no cuántos valores distintos hay: con importes de 100.000 a 90.000.000
+        # serían millones de barras, y eso agota la memoria y tira la app entera.
         bins = np.arange(valores.min() - 0.5, valores.max() + 1.5)
     else:
         bins = min(30, max(5, int(np.sqrt(valores.size))))
@@ -266,8 +269,8 @@ def linea_temporal(df: pd.DataFrame, col_fecha: str, col_valor: str | None, agre
     frecuencia, etiqueta = granularidad(datos[col_fecha])
     agrupado = datos.groupby(pd.Grouper(key=col_fecha, freq=frecuencia))
     if col_valor is None:
-        serie = agrupado.size().rename("Registros").reset_index()
-        y = "Registros"
+        serie = agrupado.size().rename(CONTEO).reset_index()
+        y = CONTEO
     else:
         serie = agrupado[col_valor].agg(agregacion).reset_index()
         y = col_valor
@@ -539,10 +542,10 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
         datos = df.dropna(subset=[x]).assign(**{y: _agrupar_otros(df[y], 7).fillna("(vacío)").astype(str)})
         frecuencia, etiqueta = granularidad(datos[x])
         serie = (datos.groupby([pd.Grouper(key=x, freq=frecuencia), y]).size()
-                 .rename("Registros").reset_index())
+                 .rename(CONTEO).reset_index())
         orden = datos[y].value_counts().index.tolist()
         grafico = {"Área apilada": px.area, "Columnas apiladas": px.bar}.get(tipo_grafico, px.line)
-        fig = grafico(serie, x=x, y="Registros", color=y, category_orders={y: orden},
+        fig = grafico(serie, x=x, y=CONTEO, color=y, category_orders={y: orden},
                       color_discrete_map=paletas.mapa_colores(y, orden))
         if tipo_grafico == "Líneas":
             fig.update_traces(line_width=2.5, mode="lines+markers", marker_size=6)
@@ -554,8 +557,8 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
         datos = df.assign(**{x: _agrupar_otros(df[x]).fillna("(vacío)").astype(str),
                              y: _agrupar_otros(df[y]).fillna("(vacío)").astype(str)})
         if tipo_grafico == "Barras apiladas":
-            conteo = datos.groupby([x, y]).size().rename("Registros").reset_index()
-            fig = px.bar(conteo, x=x, y="Registros", color=y,
+            conteo = datos.groupby([x, y]).size().rename(CONTEO).reset_index()
+            fig = px.bar(conteo, x=x, y=CONTEO, color=y,
                          color_discrete_map=paletas.mapa_colores(y, conteo[y].unique()))
             fig.update_traces(marker_cornerradius=3)
             mostrar(fig, 440)
@@ -563,9 +566,9 @@ def grafico_cruce(df: pd.DataFrame, x: str, y: str, tipos: dict[str, list[str]],
             mostrar(figura_flujo(datos, [x, y]), 460)
             st.caption("El ancho de cada cinta es la cantidad de registros que comparten las dos categorías.")
         elif tipo_grafico in ("Treemap", "Sol"):
-            conteo = datos.groupby([x, y]).size().rename("Registros").reset_index()
+            conteo = datos.groupby([x, y]).size().rename(CONTEO).reset_index()
             grafico = px.treemap if tipo_grafico == "Treemap" else px.sunburst
-            fig = grafico(conteo, path=[x, y], values="Registros", color=x,
+            fig = grafico(conteo, path=[x, y], values=CONTEO, color=x,
                           color_discrete_map=paletas.mapa_colores(x, conteo[x].unique()))
             if tipo_grafico == "Treemap":
                 fig.update_traces(marker_cornerradius=6)
