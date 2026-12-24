@@ -18,7 +18,7 @@ import streamlit as st
 from PIL import Image
 
 from utils import analisis, calidad, estilo, hallazgos, paletas, ventas
-from utils.carga import EXTENSIONES, ErrorDeCarga, leer_archivo
+from utils.carga import EXTENSIONES, ErrorDeCarga, detectar_fila, leer_archivo, listar_hojas
 from utils.columnas import (COLOR_TIPO, ICONO_TIPO, NOMBRE_TIPO, clasificar_columnas, es_link_imagen,
                             tipo_de)
 from utils.exportar import FORMATOS, a_csv, a_excel, resumen_columnas
@@ -39,15 +39,38 @@ st.session_state["_reporte"] = []  # acá se juntan los gráficos de esta corrid
 
 
 @st.cache_data(show_spinner="Leyendo el archivo…", max_entries=5)
-def cargar(contenido: bytes, nombre: str):
+def cargar(contenido: bytes, nombre: str, hoja: str | None, fila: int):
     """Lee y limpia el archivo. La caché evita releerlo en cada clic (como el modo Importar de Power BI)."""
-    return leer_archivo(contenido, nombre)
+    return leer_archivo(contenido, nombre, hoja, fila)
+
+
+# Mirar las hojas y buscar los títulos también tarda en un Excel grande: se hace una vez por archivo.
+hojas_del_archivo = st.cache_data(show_spinner="Mirando las hojas…", max_entries=5)(listar_hojas)
+fila_detectada = st.cache_data(show_spinner="Buscando la tabla…", max_entries=20)(detectar_fila)
+
+
+def elegir_tabla(contenido: bytes, nombre: str) -> tuple[str | None, int]:
+    """Qué hoja leer y en qué fila están los títulos (el "Navegador" de Power Query, pero ya resuelto)."""
+    clave = f"{hashlib.md5(contenido).hexdigest()[:8]}_{nombre}_"
+    hojas, sugerida = hojas_del_archivo(contenido, nombre)
+    hoja = hojas[sugerida] if hojas else None
+    if len(hojas) > 1:
+        hoja = st.selectbox("Hoja del Excel", hojas, index=sugerida, key=f"{clave}hoja",
+                            help="Cada hoja se analiza por separado, con sus propios filtros.")
+    fila = fila_detectada(contenido, nombre, hoja)
+    if not nombre.lower().endswith(".parquet"):
+        clave_fila = f"{clave}fila_{hoja}"
+        with st.expander(f"Títulos en la fila {st.session_state.get(clave_fila, fila + 1)}",
+                         icon=":material/table_rows:", key=f"{clave_fila}_panel"):
+            fila = st.number_input("Fila de los títulos", min_value=1, value=fila + 1, key=clave_fila,
+                                   help="La detectamos solos. Cambiala si los nombres de las columnas no son los correctos.") - 1
+    return hoja, fila
 
 
 @st.cache_data(show_spinner=False, max_entries=5)
-def preparar(contenido: bytes, nombre: str):
+def preparar(contenido: bytes, nombre: str, hoja: str | None, fila: int):
     """Clasifica columnas y analiza calidad del archivo completo (una sola vez por archivo)."""
-    df = cargar(contenido, nombre).df
+    df = cargar(contenido, nombre, hoja, fila).df
     tipos = clasificar_columnas(df)
     return tipos, calidad.analizar(df, tipos), paletas.orden_categorias(df, tipos["categoricas"])
 
@@ -117,6 +140,7 @@ with st.sidebar:
     estilo.marca()
     archivo = st.file_uploader("Subí tu archivo", type=EXTENSIONES,
                                help="CSV con cualquier separador (, ; tab |), Excel o Parquet.")
+    zona_tabla = st.container()  # acá van la hoja y la fila de títulos, cuando ya hay un archivo
     st.toggle("Usar datos de ejemplo", key="usar_ejemplo",
               help="500 ventas ficticias para probar la app sin tener un archivo.")
     st.pills("Colores", list(paletas.PALETAS), key="paleta", default=paletas.PREDETERMINADA, required=True,
@@ -156,7 +180,11 @@ else:
     st.stop()
 
 try:
-    resultado = cargar(contenido, nombre)
+    hoja, fila = None, 0
+    if not st.session_state.usar_ejemplo:
+        with zona_tabla:
+            hoja, fila = elegir_tabla(contenido, nombre)
+    resultado = cargar(contenido, nombre, hoja, fila)
 except ErrorDeCarga as error:
     st.error(str(error), icon=":material/error:")
     st.stop()
@@ -165,8 +193,11 @@ except Exception as error:  # red de seguridad: nunca mostrar un traceback al us
     st.stop()
 
 df = resultado.df
-tipos, (puntaje, alertas), st.session_state["_orden_categorias"] = preparar(contenido, nombre)
-prefijo = hashlib.md5(contenido).hexdigest()[:8] + "_"  # estado de widgets propio de cada archivo
+tipos, (puntaje, alertas), st.session_state["_orden_categorias"] = preparar(contenido, nombre, hoja, fila)
+# Estado de widgets propio de cada tabla: al cambiar de hoja no quedan filtros de la anterior.
+prefijo = hashlib.md5(contenido + f"{hoja}|{fila}".encode()).hexdigest()[:8] + "_"
+varias_hojas = hoja is not None and len(hojas_del_archivo(contenido, nombre)[0]) > 1
+nombre_tabla = f"{nombre} · {hoja}" if varias_hojas else nombre
 df_filtrado, filtros_activos = filtros_sidebar(df, tipos, prefijo)
 
 for aviso in resultado.avisos:
@@ -181,7 +212,7 @@ if filtros_activos:
 promedios_sugeridos = sugerir_promedios(df, tipos["numericas"])
 estrella = elegir_principal(df, [c for c in tipos["numericas"] if c not in promedios_sugeridos])
 hay_ventas = ventas.es_venta(estrella)
-estilo.encabezado(nombre, chips, titulo_propio or ("Tablero de ventas" if hay_ventas else "Tablero de datos"), logo)
+estilo.encabezado(nombre_tabla, chips, titulo_propio or ("Tablero de ventas" if hay_ventas else "Tablero de datos"), logo)
 st.space("small")
 
 if df_filtrado.empty:
@@ -526,7 +557,7 @@ with tab_export:
     formato = st.segmented_control("Formato", list(FORMATOS), default=list(FORMATOS)[0], required=True,
                                    key=f"{prefijo}formato_export",
                                    help="Si vas a abrir un CSV con Excel en español, usá el de separador ;")
-    base = Path(nombre).stem
+    base = Path(nombre).stem + (f"_{hoja}" if varias_hojas else "")
     excel = formato.startswith("Excel")
     extension, mime = (("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") if excel
                        else ("csv", "text/csv"))
@@ -556,7 +587,7 @@ with tab_export:
     figuras_reporte = list(st.session_state["_reporte"])
 
     def _reporte_html():
-        return generar_html(nombre, chips, kpis_reporte, lista, figuras_reporte)
+        return generar_html(nombre_tabla, chips, kpis_reporte, lista, figuras_reporte)
 
     tarjetas.insert(0, (":material/auto_awesome: Reporte interactivo (HTML)",
                         f"KPIs, hallazgos y {len(figuras_reporte)} gráficos interactivos en un solo archivo",

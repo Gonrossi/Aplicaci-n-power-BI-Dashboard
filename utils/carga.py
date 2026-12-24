@@ -1,11 +1,14 @@
 """Lectura robusta de archivos: el paso "Origen" de Power Query.
 
-Acepta CSV (con cualquier separador y encoding común), Excel y Parquet, y deja
-la tabla lista para analizar: nombres de columna limpios, números con coma
+Acepta CSV (con cualquier separador y encoding común), Excel y Parquet. De un Excel
+se puede elegir la hoja, y la fila de los títulos se detecta sola. Deja la tabla lista para
+analizar: nombres de columna limpios, números con coma
 decimal convertidos, fechas detectadas e infinitos tratados como nulos.
 """
 import csv
 import io
+from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -13,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from utils.columnas import convertir_fechas, convertir_numeros
+from utils.tabla import FILAS_A_MIRAR, fila_de_titulos, tiene_tabla
 
 EXTENSIONES = ["csv", "txt", "tsv", "xlsx", "xls", "parquet"]
 SEPARADORES = [",", ";", "\t", "|"]
@@ -20,6 +24,17 @@ SEPARADORES = [",", ";", "\t", "|"]
 
 class ErrorDeCarga(ValueError):
     """Error con un mensaje pensado para mostrarle al usuario."""
+
+
+@contextmanager
+def _errores_claros():
+    """Cambia cualquier error técnico de lectura por un mensaje que se entienda."""
+    try:
+        yield
+    except ErrorDeCarga:
+        raise
+    except Exception as error:
+        raise ErrorDeCarga(f"No se pudo leer el archivo ({type(error).__name__}). ¿Tiene el formato correcto?") from error
 
 
 @dataclass
@@ -43,28 +58,38 @@ def _decodificar(contenido: bytes) -> str:
     raise ErrorDeCarga("No se pudo reconocer el encoding del archivo.")
 
 
-def _detectar_separador(texto: str) -> str:
-    muestra = texto[:65536]
+def _primeras_filas_texto(texto: str, sep: str, cantidad: int = FILAS_A_MIRAR) -> list[list[str]]:
+    filas = []
     try:
-        return csv.Sniffer().sniff(muestra, delimiters="".join(SEPARADORES)).delimiter
-    except csv.Error:
-        # El Sniffer falla con archivos de una sola columna: elegimos el más frecuente en la 1ª línea.
-        primera = muestra.splitlines()[0] if muestra.strip() else ""
-        return max(SEPARADORES, key=primera.count) if any(s in primera for s in SEPARADORES) else ","
+        for fila in csv.reader(io.StringIO(texto), delimiter=sep, skipinitialspace=True):
+            filas.append(fila)
+            if len(filas) == cantidad:
+                break
+    except csv.Error:  # línea imposible de separar: alcanza con lo leído hasta ahí
+        pass
+    return filas
 
 
-def _leer_texto(contenido: bytes) -> Resultado:
+def _detectar_separador(texto: str) -> str:
+    """El separador que corta más líneas en la misma cantidad de columnas (así un membrete no confunde)."""
+    def puntaje(sep: str) -> tuple[int, int]:
+        columnas = Counter(len(fila) for fila in _primeras_filas_texto(texto, sep, 1000) if len(fila) > 1)
+        return max(((lineas, n) for n, lineas in columnas.items()), default=(0, 0))
+    return max(SEPARADORES, key=puntaje)  # si ninguno separa nada, queda la coma
+
+
+def _leer_texto(contenido: bytes, fila: int) -> Resultado:
     texto = _decodificar(contenido)
     if not texto.strip():
         raise ErrorDeCarga("El archivo está vacío.")
     sep = _detectar_separador(texto)
     avisos = []
     try:
-        df = pd.read_csv(io.StringIO(texto), sep=sep, skipinitialspace=True)
+        df = pd.read_csv(io.StringIO(texto), sep=sep, skipinitialspace=True, skiprows=fila)
     except pd.errors.ParserError:
         # Filas con más columnas que el encabezado: las salteamos y avisamos.
-        df = pd.read_csv(io.StringIO(texto), sep=sep, skipinitialspace=True, on_bad_lines="skip")
-        filas_texto = max(len(texto.strip().splitlines()) - 1, 0)
+        df = pd.read_csv(io.StringIO(texto), sep=sep, skipinitialspace=True, skiprows=fila, on_bad_lines="skip")
+        filas_texto = max(len("\n".join(texto.splitlines()[fila:]).strip().splitlines()) - 1, 0)
         avisos.append(f"Se omitieron {filas_texto - len(df):,} filas mal formadas "
                       "(con más columnas que el encabezado).".replace(",", "."))
     except pd.errors.EmptyDataError as error:
@@ -132,22 +157,77 @@ def _limpiar(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     return df.reset_index(drop=True), avisos
 
 
-def leer_archivo(contenido: bytes, nombre: str) -> Resultado:
-    """Lee el archivo según su extensión y devuelve la tabla limpia más los avisos."""
-    extension = Path(nombre).suffix.lower().lstrip(".")
-    try:
-        if extension in ("xlsx", "xls"):
-            resultado = Resultado(pd.read_excel(io.BytesIO(contenido)))
-        elif extension == "parquet":
+def _es_excel(nombre: str) -> bool:
+    return _extension(nombre) in ("xlsx", "xls")
+
+
+def _extension(nombre: str) -> str:
+    return Path(nombre).suffix.lower().lstrip(".")
+
+
+def _abrir_excel(contenido: bytes, nombre: str) -> pd.ExcelFile:
+    return pd.ExcelFile(io.BytesIO(contenido), engine="calamine" if _extension(nombre) == "xls" else "openpyxl")
+
+
+def _hojas_visibles(libro: pd.ExcelFile) -> list[str]:
+    """Las hojas con celdas que se ven en Excel: sin las ocultas ni las que son solo un gráfico."""
+    if libro.engine == "openpyxl":
+        visibles = [hoja.title for hoja in libro.book.worksheets if hoja.sheet_state == "visible"]
+    else:
+        visibles = [hoja.name for hoja in libro.book.sheets_metadata
+                    if str(hoja.visible).endswith("Visible") and str(hoja.typ).endswith("WorkSheet")]
+    return visibles or libro.sheet_names
+
+
+def _primeras_filas_excel(libro: pd.ExcelFile, hoja: str) -> list[list]:
+    return libro.parse(hoja, header=None, nrows=FILAS_A_MIRAR, dtype=object).to_numpy(dtype=object).tolist()
+
+
+def listar_hojas(contenido: bytes, nombre: str) -> tuple[list[str], int]:
+    """Las hojas del Excel y la posición de la primera que trae una tabla. Sin hojas si no es un Excel."""
+    if not _es_excel(nombre):
+        return [], 0
+    with _errores_claros(), _abrir_excel(contenido, nombre) as libro:
+        hojas = _hojas_visibles(libro)
+        return hojas, next((i for i, hoja in enumerate(hojas) if tiene_tabla(_primeras_filas_excel(libro, hoja))), 0)
+
+
+def detectar_fila(contenido: bytes, nombre: str, hoja: str | None = None) -> int:
+    """En qué fila del archivo están los títulos, contando desde 0."""
+    with _errores_claros():
+        if _es_excel(nombre):
+            with _abrir_excel(contenido, nombre) as libro:
+                return fila_de_titulos(_primeras_filas_excel(libro, hoja or _hojas_visibles(libro)[0]))
+        if _extension(nombre) == "parquet":  # ya trae los nombres de las columnas
+            return 0
+        texto = _decodificar(contenido)
+        return fila_de_titulos(_primeras_filas_texto(texto, _detectar_separador(texto)))
+
+
+def leer_archivo(contenido: bytes, nombre: str, hoja: str | None = None, fila: int | None = None) -> Resultado:
+    """Lee el archivo según su extensión y devuelve la tabla limpia más los avisos.
+
+    `hoja` es la hoja del Excel (si falta, la primera con una tabla) y `fila`, la de los títulos
+    contando desde 0 (si falta, se detecta).
+    """
+    if _es_excel(nombre) and hoja is None:
+        hojas, posicion = listar_hojas(contenido, nombre)
+        hoja = hojas[posicion]
+    if fila is None:
+        fila = detectar_fila(contenido, nombre, hoja)
+    with _errores_claros():
+        if _es_excel(nombre):
+            with _abrir_excel(contenido, nombre) as libro:
+                resultado = Resultado(libro.parse(hoja, skiprows=fila))
+        elif _extension(nombre) == "parquet":
             resultado = Resultado(pd.read_parquet(io.BytesIO(contenido)))
         else:
-            resultado = _leer_texto(contenido)
-    except ErrorDeCarga:
-        raise
-    except Exception as error:  # cualquier otro problema de formato
-        raise ErrorDeCarga(f"No se pudo leer el archivo ({type(error).__name__}). ¿Tiene el formato correcto?") from error
+            resultado = _leer_texto(contenido, fila)
 
     df, avisos = _limpiar(resultado.df)
     if df.empty or df.shape[1] == 0:
+        if hoja is not None:
+            raise ErrorDeCarga(f"No hay datos debajo de la fila {fila + 1} en la hoja «{hoja}». "
+                               "Probá con otra hoja u otra fila de títulos.")
         raise ErrorDeCarga("El archivo tiene encabezado pero ninguna fila con datos.")
     return Resultado(df, resultado.avisos + avisos)

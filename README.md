@@ -6,7 +6,8 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 ![Captura del dashboard](docs/captura.png)
 
 ## Qué hace
-- **Carga flexible:** CSV con cualquier separador (`,` `;` tab `|`), encoding UTF-8, UTF-16 o Windows/Latin-1, y también Excel (`.xlsx`) y Parquet. Convierte solo los números escritos a la argentina (`$ 1.234,50`, `15%`) y las fechas (`15/06/2025`).
+- **Carga flexible:** CSV con cualquier separador (`,` `;` tab `|`), encoding UTF-8, UTF-16 o Windows/Latin-1, y también Excel (`.xlsx` y `.xls`) y Parquet. Convierte solo los números escritos a la argentina (`$ 1.234,50`, `15%`) y las fechas (`15/06/2025`).
+- **Cualquier Excel:** si tiene varias hojas elegís cuál analizar, y la app encuentra sola la fila de los títulos aunque arriba haya un membrete o filas vacías (también en CSV). Si no acierta, la cambiás a mano.
 - **Detección de tipos:** numérica, categórica, fecha o texto/ID. Los identificadores (número de cliente, DNI…) no se suman como KPI.
 - **Filtros automáticos** en la barra lateral: elegís por qué columnas filtrar, ves cuántos filtros hay activos y los limpiás con un botón.
 - **Menú ilustrado:** cada sección tiene su dibujo y queda en la dirección de la página (`?menu=Ventas`), así podés compartir el link a una sección.
@@ -45,6 +46,7 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 ├── app.py                  ← pantalla principal y layout
 ├── utils/
 │   ├── carga.py            ← lectura robusta de CSV / Excel / Parquet
+│   ├── tabla.py            ← detecta en qué fila empieza la tabla
 │   ├── columnas.py         ← detección de tipos, números y fechas
 │   ├── filtros.py          ← filtros de la barra lateral
 │   ├── graficos.py         ← KPIs, gráficos, pronóstico y plantilla visual de Plotly
