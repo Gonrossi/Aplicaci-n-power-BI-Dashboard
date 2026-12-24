@@ -4,6 +4,8 @@ El tema de .streamlit/config.toml define tipografías y fondos; acá va lo que e
 (degradés, sombras, menú con dibujos). Los colores salen de la paleta elegida (utils/paletas.py).
 Todo el HTML que lleva datos del usuario pasa por `html.escape`, así un CSV no puede inyectar código.
 """
+import logging
+from contextlib import contextmanager
 from html import escape
 
 import streamlit as st
@@ -13,6 +15,25 @@ from utils import ilustraciones, paletas
 # Menú: nombre de la pestaña y la ayuda corta que se lee debajo.
 MENU = [("Resumen", "Lo esencial"), ("Ventas", "Metas y podio"), ("Análisis", "Los porqués"), ("Cruzar", "Armá tu gráfico"),
         ("Calidad", "Datos sanos"), ("Datos", "La tabla"), ("Exportar", "Llevátelo")]
+
+_log = logging.getLogger(__name__)
+
+
+@contextmanager
+def tarjeta(clave: str, **opciones):
+    """Una tarjeta que se banca sus propios errores.
+
+    Si un gráfico no puede con los datos del archivo, avisa ahí mismo y el resto del tablero sigue andando.
+    El detalle técnico queda en el log de la app (en Streamlit Cloud: "Manage app").
+    """
+    with st.container(key=clave, **opciones):
+        try:
+            yield
+        except Exception as error:  # st.stop() y los reruns no son Exception: pasan de largo
+            _log.exception("Falló la tarjeta %s", clave)
+            st.warning(f"No pudimos armar esta parte con tus datos ({type(error).__name__}). "
+                       "El resto del tablero funciona igual.", icon=":material/warning:")
+
 
 _CSS = """
 <style>

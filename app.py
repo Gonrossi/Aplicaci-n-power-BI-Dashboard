@@ -248,11 +248,12 @@ with tab_resumen:
                         st.markdown(f"{icono} {frase}")
         st.space("small")
 
-    with st.container(key="kpis"):
+    kpis_reporte = []
+    with estilo.tarjeta("kpis"):
         kpis_reporte = tarjetas_kpi(df_filtrado, kpis, como_promedio, col_fecha)
 
     if col_fecha:
-        with st.container(key="card_1"):
+        with estilo.tarjeta("card_1"):
             st.markdown("##### :material/show_chart: Evolución en el tiempo")
             c_fecha, c_valor, c_agg = st.columns([2, 2, 1])
             fecha = c_fecha.selectbox("Fecha", tipos["fechas"], key=f"{prefijo}graf_fecha")
@@ -281,7 +282,7 @@ with tab_resumen:
                 st.caption(nota)
 
     if tipos["categoricas"]:
-        with st.container(key="card_2"):
+        with estilo.tarjeta("card_2"):
             st.markdown("##### :material/bar_chart: Ranking y participación por categoría")
             c_cat, c_med, c_agg_cat, c_top = st.columns([2, 2, 1, 2], vertical_alignment="bottom")
             cat = c_cat.selectbox("Categoría", tipos["categoricas"], key=f"{prefijo}graf_cat")
@@ -303,7 +304,7 @@ with tab_resumen:
                 dona_categoria(df_filtrado, cat, None if medida == SIN_VALOR or agg_cat == "Promedio" else medida)
 
     if tipos["numericas"]:
-        with st.container(key="card_3"):
+        with estilo.tarjeta("card_3"):
             cabecera, selector = st.columns([3, 2], vertical_alignment="bottom")
             cabecera.markdown("##### :material/equalizer: Distribución de valores")
             num = selector.selectbox("Columna", tipos["numericas"], key=f"{prefijo}graf_hist",
@@ -334,7 +335,7 @@ with tab_analisis:
                "Todos respetan los filtros de la barra lateral.")
     if tipos["categoricas"]:
         izquierda, derecha = st.columns([2, 3]) if col_fecha else (st.container(), None)
-        with izquierda, st.container(key="card_a1", height="stretch"):
+        with izquierda, estilo.tarjeta("card_a1", height="stretch"):
             st.markdown("##### :material/stacked_bar_chart: Pareto 80/20")
             st.caption("¿Pocas categorías explican casi todo? La línea amarilla acumula el porcentaje.")
             c1, c2 = st.columns(2)
@@ -344,7 +345,7 @@ with tab_analisis:
             seccion(f"Pareto 80/20 por {cat_p}")
             conclusion(analisis.pareto(df_filtrado, cat_p, medida_p))
         if derecha is not None:
-            with derecha, st.container(key="card_a2", height="stretch"):
+            with derecha, estilo.tarjeta("card_a2", height="stretch"):
                 st.markdown("##### :material/waterfall_chart: ¿Qué explicó el cambio?")
                 st.caption("Del período anterior al último: verde suma, amarillo resta.")
                 c1, c2 = st.columns(2)
@@ -353,7 +354,7 @@ with tab_analisis:
                 seccion(f"Cascada de variación por {cat_c}")
                 conclusion(analisis.cascada(df_filtrado, col_fecha, cat_c, medida_c))
 
-        with st.container(key="card_a3"):
+        with estilo.tarjeta("card_a3"):
             st.markdown("##### :material/account_tree: Árbol de descomposición")
             st.caption("Abrí el total por varias categorías en cadena. Tocá un bloque para profundizar "
                        "y el de la izquierda (o el centro) para volver.")
@@ -367,7 +368,7 @@ with tab_analisis:
             conclusion(analisis.descomposicion(df_filtrado, niveles, medida_a, forma))
 
     if col_fecha:
-        with st.container(key="card_a4"):
+        with estilo.tarjeta("card_a4"):
             cabecera, c1, c2 = st.columns([2, 2, 1], vertical_alignment="bottom")
             cabecera.markdown("##### :material/calendar_month: Calendario de calor")
             medida_k = selector_medida(c1, "calendario_medida")
@@ -378,7 +379,7 @@ with tab_analisis:
             conclusion(analisis.calendario(df_filtrado, col_fecha, medida_k, AGREGACIONES[agg_k]))
 
     if tipos["categoricas"]:
-        with st.container(key="card_a5"):
+        with estilo.tarjeta("card_a5"):
             st.markdown("##### :material/grid_on: Matriz dinámica")
             st.caption("Una tabla dinámica con escala de colores: elegí filas, columnas y qué calcular.")
             c1, c2, c3, c4 = st.columns(4)
@@ -404,7 +405,7 @@ with tab_analisis:
 with tab_cruce:
     graficables = tipos["categoricas"] + tipos["fechas"] + tipos["numericas"]
     if len(graficables) >= 2:
-        with st.container(key="card_4"):
+        with estilo.tarjeta("card_4"):
             st.markdown("##### :material/compare_arrows: Cruzá dos columnas")
             st.caption("Elegí dos columnas y la app elige sola el gráfico adecuado (como arrastrar dos campos "
                        "a un visual de Power BI).")
@@ -425,7 +426,7 @@ with tab_cruce:
         st.info("Se necesitan al menos dos columnas numéricas, categóricas o de fecha para cruzar.")
 
     if len(tipos["numericas"]) >= 2:
-        with st.container(key="card_5"):
+        with estilo.tarjeta("card_5"):
             st.markdown("##### :material/hub: Mapa de correlaciones")
             st.caption("Qué tan relacionadas están las columnas numéricas entre sí: 1 = suben juntas, "
                        "-1 = una sube y la otra baja, 0 = sin relación.")
@@ -439,7 +440,7 @@ with tab_cruce:
 # ================================================================ Calidad de datos
 with tab_calidad:
     izquierda, derecha = st.columns([1, 2])
-    with izquierda, st.container(key="card_6"):
+    with izquierda, estilo.tarjeta("card_6"):
         st.markdown("##### :material/verified: Puntaje de calidad")
         st.markdown(f"# {puntaje}/100")
         st.progress(puntaje / 100)
@@ -490,7 +491,7 @@ def detalle_columna(col: str):
 
 
 with tab_datos:
-    with st.container(key="card_7"):
+    with estilo.tarjeta("card_7"):
         st.markdown("##### :material/category: Columnas detectadas")
         st.caption("Tocá una columna para ver su detalle.")
         with st.container(horizontal=True):
@@ -501,7 +502,7 @@ with tab_datos:
                     detalle_columna(col)
         st.caption("  ".join(f"{ICONO_TIPO[t]} {NOMBRE_TIPO[t]}: {len(tipos[t])}" for t in tipos))
 
-    with st.container(key="card_8"):
+    with estilo.tarjeta("card_8"):
         cabecera, control = st.columns([3, 1], vertical_alignment="bottom")
         cabecera.markdown("##### :material/table_view: Vista previa")
         n_filas = control.selectbox("Filas", [10, 50, 100, 500], key=f"{prefijo}n_filas")
@@ -510,7 +511,8 @@ with tab_datos:
         configuracion |= {c: st.column_config.ImageColumn(c) for c in tipos["otras"] if es_link_imagen(df[c])}
         st.dataframe(df_filtrado.head(n_filas), width="stretch", hide_index=True, column_config=configuracion)
 
-    with st.container(key="card_9"):
+    resumen = pd.DataFrame()
+    with estilo.tarjeta("card_9"):
         st.markdown("##### :material/summarize: Resumen por columna")
         resumen = resumen_columnas(df_filtrado, tipos)
         st.dataframe(resumen, width="stretch", hide_index=True, column_config={

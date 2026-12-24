@@ -72,19 +72,36 @@ def _leer_texto(contenido: bytes) -> Resultado:
     return Resultado(df, avisos)
 
 
+def _tipos_simples(df: pd.DataFrame) -> pd.DataFrame:
+    """Lleva los tipos especiales de Parquet y Excel a los que usa el resto de la app."""
+    df = df.copy()
+    for col in df.columns:
+        serie = df[col]
+        if isinstance(serie.dtype, pd.DatetimeTZDtype):  # fechas con zona horaria: queda la hora local
+            df[col] = serie.dt.tz_localize(None)
+        elif isinstance(serie.dtype, pd.BooleanDtype):
+            df[col] = serie.astype(object).where(serie.notna(), np.nan) if serie.isna().any() else serie.astype(bool)
+        elif pd.api.types.is_extension_array_dtype(serie.dtype) and pd.api.types.is_numeric_dtype(serie):
+            entero = pd.api.types.is_integer_dtype(serie) and not serie.isna().any()
+            df[col] = serie.astype(serie.dtype.numpy_dtype if entero else float)
+        elif pd.api.types.is_object_dtype(serie) and serie.map(lambda v: isinstance(v, bytes)).any():
+            df[col] = serie.map(lambda v: v.decode("utf-8", errors="replace") if isinstance(v, bytes) else v)
+    return df
+
+
 def _limpiar(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     avisos = []
     # Nombres de columna: sin espacios sobrantes, sin vacíos y sin repetidos.
-    nombres, vistos = [], {}
+    nombres, vistos = [], set()
     for i, nombre in enumerate(df.columns):
         nombre = str(nombre).strip()
         if not nombre or nombre.startswith("Unnamed:"):
             nombre = f"columna_{i + 1}"
-        if nombre in vistos:
-            vistos[nombre] += 1
-            nombre = f"{nombre}_{vistos[nombre]}"
-        else:
-            vistos[nombre] = 0
+        base, n = nombre, 0
+        while nombre in vistos:  # "a", "a", "a_1" -> "a", "a_1", "a_1_1": nunca quedan dos iguales
+            n += 1
+            nombre = f"{base}_{n}"
+        vistos.add(nombre)
         nombres.append(nombre)
     df.columns = nombres
 
@@ -93,6 +110,8 @@ def _limpiar(df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
     df = df.dropna(how="all").dropna(axis=1, how="all")
     if df.shape[1] < antes[1]:
         avisos.append(f"Se quitaron {antes[1] - df.shape[1]} columnas completamente vacías.")
+
+    df = _tipos_simples(df)
 
     # Texto: sin espacios al principio y al final; "" pasa a ser nulo.
     for col in df.columns:
