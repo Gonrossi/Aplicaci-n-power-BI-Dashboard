@@ -13,8 +13,8 @@ import streamlit as st
 from utils import ilustraciones, paletas
 
 # Menú: nombre de la pestaña y la ayuda corta que se lee debajo.
-MENU = [("Resumen", "Lo esencial"), ("Ventas", "Metas y podio"), ("Análisis", "Los porqués"), ("Cruzar", "Armá tu gráfico"),
-        ("Calidad", "Datos sanos"), ("Datos", "La tabla"), ("Exportar", "Llevátelo")]
+MENU = [("Resumen", "Lo esencial"), ("Ventas", "Metas y podio"), ("Análisis", "Los porqués"), ("Comparar", "Uno contra otro"),
+        ("Cruzar", "Armá tu gráfico"), ("Calidad", "Datos sanos"), ("Datos", "La tabla"), ("Exportar", "Llevátelo")]
 
 _log = logging.getLogger(__name__)
 
@@ -61,18 +61,19 @@ _CSS = """
 [class*="st-key-card_"] h5 { font-size: 1.05rem; margin-bottom: .15rem; }
 
 /* Tarjetas KPI blancas con franja de color arriba */
-.st-key-kpis [data-testid="stMetric"] {
+[class*="st-key-kpis"] [data-testid="stMetric"] {
   background: var(--card); border: 1px solid var(--card-borde); border-radius: 1.1rem; box-shadow: var(--sombra);
   position: relative; overflow: hidden; padding: 1.1rem 1.2rem .4rem; transition: transform .2s ease, box-shadow .2s ease;
 }
-.st-key-kpis [data-testid="stMetric"]::before {
+[class*="st-key-kpis"] [data-testid="stMetric"]::before {
   content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--acento, var(--c1));
 }
-.st-key-kpis [data-testid="stColumn"]:nth-child(4n+1) { --acento: var(--c1); }
-.st-key-kpis [data-testid="stColumn"]:nth-child(4n+2) { --acento: var(--c2); }
-.st-key-kpis [data-testid="stColumn"]:nth-child(4n+3) { --acento: var(--c3); }
-.st-key-kpis [data-testid="stColumn"]:nth-child(4n+4) { --acento: var(--c4); }
-.st-key-kpis [data-testid="stMetric"]:hover, .st-key-top [data-testid="stMetric"]:hover { transform: translateY(-3px); box-shadow: var(--sombra-hover); }
+[class*="st-key-kpis"] [data-testid="stColumn"]:nth-child(4n+1) { --acento: var(--c1); }
+[class*="st-key-kpis"] [data-testid="stColumn"]:nth-child(4n+2) { --acento: var(--c2); }
+[class*="st-key-kpis"] [data-testid="stColumn"]:nth-child(4n+3) { --acento: var(--c3); }
+[class*="st-key-kpis"] [data-testid="stColumn"]:nth-child(4n+4) { --acento: var(--c4); }
+.st-key-kpis_comparar [data-testid="stColumn"]:nth-child(n) { --acento: var(--c1); }  /* acá el amarillo es "B" */
+[class*="st-key-kpis"] [data-testid="stMetric"]:hover, .st-key-top [data-testid="stMetric"]:hover { transform: translateY(-3px); box-shadow: var(--sombra-hover); }
 [data-testid="stMetricLabel"] p { font-weight: 600; letter-spacing: .01em; }
 [data-testid="stMetricValue"] { font-family: "Plus Jakarta Sans", Inter, sans-serif; font-weight: 800; letter-spacing: -.02em; }
 
@@ -103,7 +104,7 @@ _CSS = """
 [data-testid="stMetricValue"], [data-testid="stMetricValue"] *, [data-testid="stMetricLabel"] p {
   white-space: normal !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: break-word; }
 [data-testid="stMetricValue"] { line-height: 1.2; }
-.st-key-top, .st-key-kpis { container-type: inline-size; }
+.st-key-top, [class*="st-key-kpis"] { container-type: inline-size; }
 @container (max-width: 900px) {
   [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
   [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] { flex: 1 1 calc(50% - 1rem); min-width: calc(50% - 1rem); }
@@ -113,9 +114,9 @@ _CSS = """
 }
 
 /* Menú: las pestañas son tarjetas con un dibujo, un título y una ayuda corta */
-.stTabs [role="tablist"] { gap: .7rem; padding: .5rem .25rem 1rem; border-bottom: none; width: 100%; overflow-x: auto; }
+.stTabs [role="tablist"] { gap: .5rem; padding: .5rem .25rem 1rem; border-bottom: none; width: 100%; overflow-x: auto; }
 .stTabs [role="tablist"]::after, .stTabs [role="tablist"]::before { display: none; }
-.stTabs [data-testid="stTab"] { flex: 1 0 7.2rem; height: auto; padding: .85rem .5rem .75rem; border-radius: 1.1rem; display: flex; flex-direction: column;
+.stTabs [data-testid="stTab"] { flex: 1 0 6.4rem; height: auto; padding: .85rem .3rem .75rem; border-radius: 1.1rem; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: .1rem; background: var(--card); border: 1px solid var(--card-borde); box-shadow: var(--sombra);
   transition: transform .2s ease, box-shadow .2s ease, background .2s ease; }
 .stTabs [data-testid="stTab"]::before { content: ""; width: 2.7rem; height: 2.7rem; margin-bottom: .35rem; background: var(--dibujo) center/contain no-repeat;
