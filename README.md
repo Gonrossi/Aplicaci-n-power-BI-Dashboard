@@ -9,6 +9,7 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 - **Carga flexible:** CSV con cualquier separador (`,` `;` tab `|`), encoding UTF-8, UTF-16 o Windows/Latin-1, y también Excel (`.xlsx` y `.xls`) y Parquet. Convierte solo los números escritos a la argentina (`$ 1.234,50`, `15%`) y las fechas (`15/06/2025`).
 - **Cualquier Excel:** si tiene varias hojas elegís cuál analizar, y la app encuentra sola la fila de los títulos aunque arriba haya un membrete o filas vacías (también en CSV). Si no acierta, la cambiás a mano.
 - **Detección de tipos:** numérica, categórica, fecha o texto/ID. Los identificadores (número de cliente, DNI…) no se suman como KPI.
+- **Preparar los datos** (en *Datos*), como el editor de Power Query: cambiás a mano el tipo de una columna, agregás columnas calculadas con fórmulas al estilo DAX (`[total] / [cantidad]`, `SI([total] > 1000; "Grande"; "Chica")`) y ves los pasos aplicados. Los pasos se guardan en un archivo y se reusan con los datos del mes siguiente.
 - **Filtros automáticos** en la barra lateral: elegís por qué columnas filtrar, ves cuántos filtros hay activos y los limpiás con un botón.
 - **Menú ilustrado:** cada sección tiene su dibujo y queda en la dirección de la página (`?menu=Ventas`), así podés compartir el link a una sección.
 - **Sección Ventas**, inspirada en los tableros comerciales más usados:
@@ -28,6 +29,7 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
   - **Árbol de descomposición:** abrí el total por varias categorías en cadena y profundizá con clics.
   - **Calendario de calor:** día de la semana × mes, para ver cuándo se concentra la actividad.
   - **Matriz dinámica:** tabla dinámica con totales y escala de colores (la "Matriz" de Power BI).
+- **Comparar** dos grupos (Norte contra Sur) o dos períodos (últimos 30 días contra los 30 anteriores): totales, promedios, dónde está la diferencia y las dos evoluciones superpuestas.
 - **Cruce de dos columnas** con varios tipos de gráfico (barras, puntos, radar, cajas, violín, treemap, flujo, sol, dispersión con tendencia, densidad, matriz) y **mapa de correlaciones**.
 - **Calidad de datos:** puntaje de 0 a 100 y alertas de vacíos, duplicados, columnas constantes, IDs y valores atípicos.
 - **Detalle de columna** en un diálogo con sus estadísticas y su gráfico.
@@ -36,6 +38,8 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 - **Modo claro y oscuro** con tema propio (tipografía Inter).
 
 ![Sección Ventas](docs/captura-ventas.png)
+
+![Sección Comparar](docs/captura-comparar.png)
 
 ![Sección Análisis](docs/captura-analisis.png)
 
@@ -48,6 +52,9 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 │   ├── carga.py            ← lectura robusta de CSV / Excel / Parquet
 │   ├── tabla.py            ← detecta en qué fila empieza la tabla
 │   ├── columnas.py         ← detección de tipos, números y fechas
+│   ├── preparar.py         ← pasos: cambio de tipo, columnas calculadas, guardar y cargar
+│   ├── formulas.py         ← lenguaje de fórmulas (seguro: nunca ejecuta código)
+│   ├── comparar.py         ← sección Comparar: dos grupos o dos períodos
 │   ├── filtros.py          ← filtros de la barra lateral
 │   ├── graficos.py         ← KPIs, gráficos, pronóstico y plantilla visual de Plotly
 │   ├── ventas.py           ← sección Ventas: meta, podio, vitrina, burbujas, estacionalidad, carrera, flujo
@@ -59,6 +66,7 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 │   ├── calidad.py          ← puntaje y alertas de calidad de datos
 │   ├── hallazgos.py        ← hallazgos automáticos en texto
 │   └── exportar.py         ← descarga en Excel/CSV y resumen
+├── tests/                  ← pruebas automáticas (python -m pytest)
 ├── data/ventas_ejemplo.csv ← datos de ejemplo
 ├── .streamlit/config.toml  ← tema (claro/oscuro) y límite de subida
 └── requirements.txt
@@ -71,6 +79,8 @@ python -m venv .venv
 pip install -r requirements.txt
 streamlit run app.py
 ```
+
+Para correr las pruebas: `pip install pytest` y `python -m pytest`.
 
 ## Publicarla en internet (gratis)
 1. Entrá a [share.streamlit.io](https://share.streamlit.io) e iniciá sesión con GitHub.
@@ -86,3 +96,4 @@ streamlit run app.py
 - [x] Fase 5: auditoría, calidad de datos, hallazgos automáticos y rediseño visual
 - [x] Fase 6: análisis avanzado (clic para filtrar, pronóstico, Pareto, cascada, árbol, calendario, matriz) y reporte HTML
 - [x] Fase 7: menú ilustrado, sección Ventas, paletas de colores, logo propio y más formas de gráfico
+- [x] Fase 8: preparar los datos (tipos a mano, columnas calculadas, pasos guardados) y sección Comparar

@@ -16,7 +16,7 @@ MIN_PROPORCION = 0.9
 
 # Números escritos "a la argentina": 1.234.567,89 o 99,90 (con $ o % opcionales).
 _NUMERO_AR = re.compile(r"^[-+]?\d{1,3}(\.\d{3})*(,\d+)?$|^[-+]?\d+(,\d+)?$")
-_SIMBOLOS = re.compile(r"[$€%\s]|US\$|ARS")
+SIMBOLOS = re.compile(r"[$€%\s]|US\$|ARS")
 # Algo que parece fecha: tiene separadores de fecha/hora o nombres de mes.
 _PARECE_FECHA = re.compile(r"\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}|\d{1,2}:\d{2}|[A-Za-z]{3,}")
 # Nombres típicos de columnas identificadoras.
@@ -45,14 +45,14 @@ def _intentar_numero(serie: pd.Series) -> pd.Series | None:
     valores = serie.dropna().astype(str)
     if valores.empty:
         return None
-    limpios = valores.str.replace(_SIMBOLOS, "", regex=True)
+    limpios = valores.str.replace(SIMBOLOS, "", regex=True)
     # 1) Formato estándar (1234.5) con símbolos sacados.
     estandar = pd.to_numeric(limpios, errors="coerce")
     if _proporcion(estandar.notna(), len(valores)) >= MIN_PROPORCION and limpios.ne(valores).any():
-        return pd.to_numeric(serie.astype(str).str.replace(_SIMBOLOS, "", regex=True), errors="coerce")
+        return pd.to_numeric(serie.astype(str).str.replace(SIMBOLOS, "", regex=True), errors="coerce")
     # 2) Formato argentino: solo si alguna celda usa coma decimal, para no confundir 1.234 (mil) con 1,234.
     if limpios.str.contains(",").any() and _proporcion(limpios.str.match(_NUMERO_AR), len(valores)) >= MIN_PROPORCION:
-        texto = serie.astype(str).str.replace(_SIMBOLOS, "", regex=True)
+        texto = serie.astype(str).str.replace(SIMBOLOS, "", regex=True)
         return pd.to_numeric(texto.str.replace(".", "", regex=False).str.replace(",", ".", regex=False),
                              errors="coerce")
     return None

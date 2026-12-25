@@ -5,29 +5,60 @@ Fase 1: carga y resumen · Fase 2: tipos y filtros · Fase 3: KPIs y gráficos
 Fase 4: exportación y layout · Fase 5: auditoría, calidad de datos, hallazgos y rediseño.
 Fase 6: clic para filtrar, pronóstico, pestaña Análisis (Pareto, cascada, calendario, árbol, matriz) y reporte HTML.
 Fase 7: menú ilustrado, sección Ventas (meta, podio, vitrina, flujo…), paletas de colores y logo propio.
+Fase 8: preparar los datos (tipos a mano, columnas calculadas, pasos guardados) y sección Comparar.
 
 Ejecutar con:  streamlit run app.py
 """
 import hashlib
+import json
+import sys
 from base64 import b64encode
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
 
 import pandas as pd
 import streamlit as st
 from PIL import Image
 
-from utils import analisis, calidad, estilo, hallazgos, paletas, ventas
-from utils.carga import EXTENSIONES, ErrorDeCarga, detectar_fila, leer_archivo, listar_hojas
-from utils.columnas import (COLOR_TIPO, ICONO_TIPO, NOMBRE_TIPO, clasificar_columnas, es_link_imagen,
+
+@st.cache_resource(show_spinner=False)
+def _candado():
+    """Uno solo para todas las personas conectadas: que dos no recarguen los módulos a la vez."""
+    return Lock()
+
+
+def _refrescar_modulos(carpeta: Path):
+    """Si cambió algún archivo de utils/, lo vuelve a cargar.
+
+    Python guarda en memoria los módulos que ya importó. Cuando se publica una versión nueva, la app online
+    corría este archivo nuevo con los utils/ viejos y se rompía hasta reiniciarla a mano.
+    """
+    huella = tuple(sorted((a.name, a.stat().st_mtime_ns, a.stat().st_size) for a in carpeta.glob("*.py")))
+    with _candado():
+        paquete = sys.modules.get("utils")
+        if paquete is not None and getattr(paquete, "_huella", None) != huella:
+            for modulo in [m for m in sys.modules if m == "utils" or m.startswith("utils.")]:
+                sys.modules.pop(modulo, None)
+        import utils
+        utils._huella = huella
+
+
+_refrescar_modulos(Path(__file__).parent / "utils")
+
+from utils import analisis, calidad, comparar, estilo, hallazgos, paletas, preparar, ventas  # noqa: E402
+from utils.carga import EXTENSIONES, ErrorDeCarga, detectar_fila, leer_archivo, listar_hojas  # noqa: E402
+from utils.columnas import (COLOR_TIPO,  # noqa: E402
+                            ICONO_TIPO, NOMBRE_TIPO, es_link_imagen,
                             tipo_de)
-from utils.exportar import FORMATOS, a_csv, a_excel, resumen_columnas
-from utils.filtros import VACIO, filtros_sidebar
-from utils.graficos import (AGREGACIONES, SIN_VALOR, barras_categoria, con_articulo, formato_numero, formato_pct,
+from utils.exportar import FORMATOS, a_csv, a_excel, resumen_columnas  # noqa: E402
+from utils.filtros import VACIO, filtros_sidebar  # noqa: E402
+from utils.graficos import (AGREGACIONES,  # noqa: E402
+                            SIN_VALOR, barras_categoria, con_articulo, formato_numero, formato_pct,
                             dona_categoria, grafico_cruce, histograma, linea_temporal, mapa_correlaciones, ordenar_cruce,
                             seccion, sugerir_promedios, tarjetas_kpi, tipos_de_grafico)
-from utils.hallazgos import md
-from utils.reporte import generar_html
+from utils.hallazgos import md  # noqa: E402
+from utils.reporte import generar_html  # noqa: E402
 
 RAIZ = Path(__file__).parent
 EJEMPLO = RAIZ / "data" / "ventas_ejemplo.csv"
@@ -68,11 +99,11 @@ def elegir_tabla(contenido: bytes, nombre: str) -> tuple[str | None, int]:
 
 
 @st.cache_data(show_spinner=False, max_entries=5)
-def preparar(contenido: bytes, nombre: str, hoja: str | None, fila: int):
-    """Clasifica columnas y analiza calidad del archivo completo (una sola vez por archivo)."""
-    df = cargar(contenido, nombre, hoja, fila).df
-    tipos = clasificar_columnas(df)
-    return tipos, calidad.analizar(df, tipos), paletas.orden_categorias(df, tipos["categoricas"])
+def preparar_tabla(contenido: bytes, nombre: str, hoja: str | None, fila: int, pasos: str):
+    """Aplica los pasos (en JSON), clasifica las columnas y analiza la calidad. Se rehace solo si algo cambia."""
+    listo = preparar.aplicar(cargar(contenido, nombre, hoja, fila).df, json.loads(pasos))
+    return (listo, calidad.analizar(listo.df, listo.tipos),
+            paletas.orden_categorias(listo.df, listo.tipos["categoricas"]))
 
 
 @st.cache_data(show_spinner=False, max_entries=5)
@@ -192,10 +223,14 @@ except Exception as error:  # red de seguridad: nunca mostrar un traceback al us
     st.error(f"Algo salió mal al leer el archivo ({type(error).__name__}).", icon=":material/error:")
     st.stop()
 
-df = resultado.df
-tipos, (puntaje, alertas), st.session_state["_orden_categorias"] = preparar(contenido, nombre, hoja, fila)
 # Estado de widgets propio de cada tabla: al cambiar de hoja no quedan filtros de la anterior.
 prefijo = hashlib.md5(contenido + f"{hoja}|{fila}".encode()).hexdigest()[:8] + "_"
+# Los pasos de "Preparar los datos" de esta tabla. Se guardan en la sesión y se aplican en cada corrida.
+clave_pasos = f"{prefijo}pasos"
+pasos = st.session_state.setdefault(clave_pasos, [])
+listo, (puntaje, alertas), st.session_state["_orden_categorias"] = preparar_tabla(
+    contenido, nombre, hoja, fila, json.dumps(pasos))
+df, tipos = listo.df, listo.tipos
 varias_hojas = hoja is not None and len(hojas_del_archivo(contenido, nombre)[0]) > 1
 nombre_tabla = f"{nombre} · {hoja}" if varias_hojas else nombre
 df_filtrado, filtros_activos = filtros_sidebar(df, tipos, prefijo)
@@ -210,6 +245,7 @@ if filtros_activos:
     chips.append(f"🔎 {filtros_activos} filtro{'s' if filtros_activos > 1 else ''} activo{'s' if filtros_activos > 1 else ''}")
 # La medida "estrella": manda en las tarjetas de arriba, en Ventas y en los hallazgos.
 promedios_sugeridos = sugerir_promedios(df, tipos["numericas"])
+promedios_sugeridos += [c for c in listo.promedios if c in tipos["numericas"] and c not in promedios_sugeridos]
 estrella = elegir_principal(df, [c for c in tipos["numericas"] if c not in promedios_sugeridos])
 hay_ventas = ventas.es_venta(estrella)
 estilo.encabezado(nombre_tabla, chips, titulo_propio or ("Tablero de ventas" if hay_ventas else "Tablero de datos"), logo)
@@ -247,7 +283,7 @@ with st.container(key="top"):  # lo más importante primero: se tiene que entend
               help=f"El valor de {md(lider[1])} con mayor aporte." if lider else None)
 
 # El menú queda en la dirección de la página (?menu=Ventas): se puede compartir el link a una sección.
-tab_resumen, tab_ventas, tab_analisis, tab_cruce, tab_calidad, tab_datos, tab_export = st.tabs(
+tab_resumen, tab_ventas, tab_analisis, tab_comparar, tab_cruce, tab_calidad, tab_datos, tab_export = st.tabs(
     [nombre_menu for nombre_menu, _ in estilo.MENU], key="menu", bind="query-params")
 
 col_fecha = tipos["fechas"][0] if tipos["fechas"] else None
@@ -432,6 +468,11 @@ with tab_analisis:
     if not tipos["categoricas"] and not col_fecha:
         st.info("Para estos análisis hace falta al menos una columna categórica o de fecha.", icon=":material/info:")
 
+# ================================================================ Comparar
+with tab_comparar:
+    comparar.pagina(df_filtrado, tipos, estrella, prefijo,
+                    ventas.sugerir_vitrina(df, tipos["categoricas"]) if tipos["categoricas"] else None, promedios_sugeridos)
+
 # ================================================================ Cruce de columnas
 with tab_cruce:
     graficables = tipos["categoricas"] + tipos["fechas"] + tipos["numericas"]
@@ -522,6 +563,9 @@ def detalle_columna(col: str):
 
 
 with tab_datos:
+    with estilo.tarjeta("card_10"):
+        preparar.panel(resultado.df, listo, clave_pasos, prefijo, Path(nombre).stem)
+
     with estilo.tarjeta("card_7"):
         st.markdown("##### :material/category: Columnas detectadas")
         st.caption("Tocá una columna para ver su detalle.")

@@ -7,14 +7,29 @@ import pandas as pd
 import streamlit as st
 
 VACIO = "(vacío)"  # opción para filtrar las filas sin valor en una categoría
-PREFIJOS = ("cat_", "num_", "fecha_")
 
 
-def limpiar_filtros(prefijo: str):
-    """Callback del botón 'Limpiar filtros': borra el estado de todos los filtros."""
-    for clave in list(st.session_state):
-        if clave.startswith(tuple(f"{prefijo}{p}" for p in PREFIJOS)):
-            del st.session_state[clave]
+def _extremos(serie: pd.Series) -> tuple:
+    """Mínimo y máximo como los piden el slider (números) y el selector de fechas."""
+    minimo, maximo = serie.min(), serie.max()
+    if pd.api.types.is_datetime64_any_dtype(serie):
+        return minimo.date(), maximo.date()
+    conv = int if pd.api.types.is_integer_dtype(serie) else float
+    return conv(minimo), conv(maximo)
+
+
+def limpiar_filtros(prefijo: str, df: pd.DataFrame):
+    """Callback del botón 'Limpiar filtros': deja cada filtro como al principio.
+
+    Se escribe el valor inicial en vez de borrar la clave. Si se borra, el navegador vuelve a mandar
+    el valor viejo en el clic siguiente y el filtro reaparece solo.
+    """
+    for col in df.columns:
+        if f"{prefijo}cat_{col}" in st.session_state:
+            st.session_state[f"{prefijo}cat_{col}"] = []
+        for tipo in ("num_", "fecha_"):
+            if f"{prefijo}{tipo}{col}" in st.session_state:
+                st.session_state[f"{prefijo}{tipo}{col}"] = _extremos(df[col])
 
 
 def _sugeridas(tipos: dict[str, list[str]]) -> list[str]:
@@ -83,6 +98,6 @@ def filtros_sidebar(df: pd.DataFrame, tipos: dict[str, list[str]], prefijo: str)
             if activos:
                 derecha.badge(f"{activos} activo{'s' if activos > 1 else ''}", color="primary")
             st.button("Limpiar filtros", icon=":material/filter_alt_off:", on_click=limpiar_filtros,
-                      args=(prefijo,), disabled=activos == 0, width="stretch", key=f"{prefijo}limpiar")
+                      args=(prefijo, df), disabled=activos == 0, width="stretch", key=f"{prefijo}limpiar")
 
     return df[mascara], activos

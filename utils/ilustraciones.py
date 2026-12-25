@@ -69,6 +69,9 @@ MENU = {
                    '<path d="M22 43l7 7 13-14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'),
     "Análisis": _svg('<path d="M30 8a24 24 0 1 0 24 26H30z" fill="#7c4ddb"/><path d="M36 5a24 24 0 0 1 23 23H36z" fill="#f2a600"/>'
                      '<path d="M30 34L14 51A24 24 0 0 1 7 28z" fill="#e2498a"/>'),
+    "Comparar": _svg('<path d="M32 12v40M20 54h24" stroke="#94a3b8" stroke-width="5" stroke-linecap="round"/><path d="M12 22l40-7" stroke="#64748b" stroke-width="5" stroke-linecap="round"/>'
+                     '<path d="M3 38h20a10 10 0 0 1-20 0z" fill="#2563eb"/><path d="M41 31h20a10 10 0 0 1-20 0z" fill="#f2a600"/>'
+                     '<path d="M13 22L4 38M13 22l9 16M51 15l-9 16M51 15l9 16" stroke="#94a3b8" stroke-width="2.5"/><circle cx="32" cy="12" r="5" fill="#e2498a"/>'),
     "Cruzar": _svg('<circle cx="24" cy="26" r="18" fill="#0aa5d6"/><circle cx="41" cy="39" r="18" fill="#e2498a" opacity=".88"/>'
                    '<path d="M24 34a18 18 0 0 1 17-13 18 18 0 0 1-18 23 18 18 0 0 1 1-10z" fill="#fff" opacity=".55"/>'),
     "Calidad": _svg('<path d="M32 5l23 8v17c0 15-10 24-23 29C19 54 9 45 9 30V13z" fill="#0aa84f"/><path d="M32 5l23 8v17c0 15-10 24-23 29z" fill="#0b7a3d" opacity=".55"/>'
