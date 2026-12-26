@@ -240,8 +240,30 @@ def _variables() -> str:
     return f"<style>{css}</style>"
 
 
+# Streamlit declara todas las páginas en inglés. Por eso Chrome ofrecía traducir la app y cambiaba hasta los
+# nombres de las columnas ("importe" pasaba a "importar"). Online la app vive dentro de otra página: se avisa en las dos.
+_IDIOMA = """
+<script>
+for (const ventana of [window, window.parent]) {
+  try {
+    const pagina = ventana.document;
+    pagina.documentElement.lang = "es";
+    pagina.documentElement.translate = false;
+    if (!pagina.querySelector('meta[name="google"][content="notranslate"]')) {
+      const aviso = pagina.createElement("meta");
+      aviso.name = "google";
+      aviso.content = "notranslate";
+      pagina.head.append(aviso);
+    }
+  } catch (error) { /* la página de afuera es de otro sitio y no se deja tocar */ }
+}
+</script>
+"""
+
+
 def aplicar():
     st.html(_CSS)
+    st.html(_IDIOMA, unsafe_allow_javascript=True)  # texto fijo: nunca lleva datos del archivo
     st.html(_variables())
 
 
