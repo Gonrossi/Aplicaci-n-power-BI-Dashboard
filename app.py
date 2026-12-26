@@ -6,6 +6,7 @@ Fase 4: exportación y layout · Fase 5: auditoría, calidad de datos, hallazgos
 Fase 6: clic para filtrar, pronóstico, pestaña Análisis (Pareto, cascada, calendario, árbol, matriz) y reporte HTML.
 Fase 7: menú ilustrado, sección Ventas (meta, podio, vitrina, flujo…), paletas de colores y logo propio.
 Fase 8: preparar los datos (tipos a mano, columnas calculadas, pasos guardados) y sección Comparar.
+Fase 9: preguntas en español, sumar otras tablas y aviso al navegador de que la app ya está en español.
 
 Ejecutar con:  streamlit run app.py
 """
@@ -46,7 +47,7 @@ def _refrescar_modulos(carpeta: Path):
 
 _refrescar_modulos(Path(__file__).parent / "utils")
 
-from utils import analisis, calidad, comparar, estilo, hallazgos, paletas, preparar, ventas  # noqa: E402
+from utils import analisis, calidad, combinar, comparar, estilo, hallazgos, paletas, preguntas, preparar, ventas  # noqa: E402
 from utils.carga import EXTENSIONES, ErrorDeCarga, detectar_fila, leer_archivo, listar_hojas  # noqa: E402
 from utils.columnas import (COLOR_TIPO,  # noqa: E402
                             ICONO_TIPO, NOMBRE_TIPO, es_link_imagen,
@@ -62,6 +63,7 @@ from utils.reporte import generar_html  # noqa: E402
 
 RAIZ = Path(__file__).parent
 EJEMPLO = RAIZ / "data" / "ventas_ejemplo.csv"
+EJEMPLO_VENDEDORES = RAIZ / "data" / "vendedores_ejemplo.csv"  # para probar "Sumar otra tabla"
 
 st.set_page_config(page_title="CSV Dashboard", page_icon=":material/insights:", layout="wide")
 
@@ -99,10 +101,15 @@ def elegir_tabla(contenido: bytes, nombre: str) -> tuple[str | None, int]:
 
 
 @st.cache_data(show_spinner=False, max_entries=5)
-def preparar_tabla(contenido: bytes, nombre: str, hoja: str | None, fila: int, pasos: str):
-    """Aplica los pasos (en JSON), clasifica las columnas y analiza la calidad. Se rehace solo si algo cambia."""
-    listo = preparar.aplicar(cargar(contenido, nombre, hoja, fila).df, json.loads(pasos))
-    return (listo, calidad.analizar(listo.df, listo.tipos),
+def preparar_tabla(contenido: bytes, nombre: str, hoja: str | None, fila: int, pasos: str, firma: str, _uniones: list):
+    """Suma las otras tablas, aplica los pasos (en JSON), clasifica las columnas y analiza la calidad.
+
+    Se rehace solo si algo cambia. `_uniones` no entra en la caché (sería lento): la representa `firma`.
+    """
+    combinado = combinar.aplicar(cargar(contenido, nombre, hoja, fila).df, _uniones, nombre)
+    listo = preparar.aplicar(combinado.df, json.loads(pasos))
+    listo.promedios += [c for c in combinado.promedios if c not in listo.promedios]
+    return (combinado, listo, calidad.analizar(listo.df, listo.tipos),
             paletas.orden_categorias(listo.df, listo.tipos["categoricas"]))
 
 
@@ -117,6 +124,12 @@ def preparar_logo(contenido: bytes) -> str | None:
     except Exception:  # Pillow tira errores distintos según qué tenga de malo el archivo
         return None
     return "data:image/png;base64," + b64encode(salida.getvalue()).decode("ascii")
+
+
+@st.cache_resource(show_spinner=False, max_entries=5)
+def diccionario_de(clave: str, _df: pd.DataFrame, _tipos: dict):
+    """Los nombres y valores que se pueden usar en una pregunta. Se arma una vez por tabla: `clave` la identifica."""
+    return preguntas.armar_diccionario(_df, _tipos)
 
 
 def elegir_principal(datos: pd.DataFrame, columnas: list[str]) -> str | None:
@@ -224,12 +237,18 @@ except Exception as error:  # red de seguridad: nunca mostrar un traceback al us
     st.stop()
 
 # Estado de widgets propio de cada tabla: al cambiar de hoja no quedan filtros de la anterior.
-prefijo = hashlib.md5(contenido + f"{hoja}|{fila}".encode()).hexdigest()[:8] + "_"
+prefijo_archivo = hashlib.md5(contenido + f"{hoja}|{fila}".encode()).hexdigest()[:8] + "_"
+# Las tablas que se sumaron en "Sumar otra tabla". Al cambiar, los filtros arrancan de nuevo: un rango de fechas
+# de enero escondería las filas de febrero que se acaban de agregar.
+clave_uniones = f"{prefijo_archivo}uniones"
+uniones = st.session_state.setdefault(clave_uniones, [])
+firma_uniones = combinar.firma(uniones)
+prefijo = f"{prefijo_archivo}{firma_uniones}_" if uniones else prefijo_archivo
 # Los pasos de "Preparar los datos" de esta tabla. Se guardan en la sesión y se aplican en cada corrida.
-clave_pasos = f"{prefijo}pasos"
+clave_pasos = f"{prefijo_archivo}pasos"
 pasos = st.session_state.setdefault(clave_pasos, [])
-listo, (puntaje, alertas), st.session_state["_orden_categorias"] = preparar_tabla(
-    contenido, nombre, hoja, fila, json.dumps(pasos))
+combinado, listo, (puntaje, alertas), st.session_state["_orden_categorias"] = preparar_tabla(
+    contenido, nombre, hoja, fila, json.dumps(pasos), firma_uniones, uniones)
 df, tipos = listo.df, listo.tipos
 varias_hojas = hoja is not None and len(hojas_del_archivo(contenido, nombre)[0]) > 1
 nombre_tabla = f"{nombre} · {hoja}" if varias_hojas else nombre
@@ -241,6 +260,8 @@ for aviso in resultado.avisos:
 # ================================================================ Encabezado
 chips = [f"{formato_numero(len(df))} filas", f"{df.shape[1]} columnas",
          f"{len(tipos['numericas'])} numéricas · {len(tipos['categoricas'])} categóricas · {len(tipos['fechas'])} fechas"]
+if uniones:
+    chips.append(f"🔗 {len(uniones)} tabla{'s' if len(uniones) > 1 else ''} sumada{'s' if len(uniones) > 1 else ''}")
 if filtros_activos:
     chips.append(f"🔎 {filtros_activos} filtro{'s' if filtros_activos > 1 else ''} activo{'s' if filtros_activos > 1 else ''}")
 # La medida "estrella": manda en las tarjetas de arriba, en Ventas y en los hallazgos.
@@ -290,6 +311,10 @@ col_fecha = tipos["fechas"][0] if tipos["fechas"] else None
 
 # ================================================================ Resumen
 with tab_resumen:
+    with estilo.tarjeta("card_pregunta"):
+        preguntas.tarjeta(df_filtrado, tipos, estrella, promedios_sugeridos, hay_ventas, f"{prefijo}pregunta",
+                          lambda: diccionario_de(f"{prefijo}{json.dumps(pasos)}", df, tipos))
+
     with st.expander("Configurar KPIs", icon=":material/tune:"):
         kpis = st.multiselect("Columnas a mostrar como KPI", tipos["numericas"],
                               default=tipos["numericas"][:8], key=f"{prefijo}kpis")
@@ -563,8 +588,14 @@ def detalle_columna(col: str):
 
 
 with tab_datos:
+    with estilo.tarjeta("card_11"):
+        combinar.panel(combinado.df, combinado, combinar.Origen(
+            contenido, nombre, hoja, hojas_del_archivo,
+            lambda c, n, h: cargar(c, n, h, fila_detectada(c, n, h)).df,
+            EJEMPLO_VENDEDORES if st.session_state.usar_ejemplo else None), clave_uniones, f"{prefijo_archivo}sumar_")
+
     with estilo.tarjeta("card_10"):
-        preparar.panel(resultado.df, listo, clave_pasos, prefijo, Path(nombre).stem)
+        preparar.panel(combinado.df, listo, clave_pasos, prefijo, Path(nombre).stem)
 
     with estilo.tarjeta("card_7"):
         st.markdown("##### :material/category: Columnas detectadas")

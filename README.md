@@ -10,6 +10,8 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 - **Cualquier Excel:** si tiene varias hojas elegís cuál analizar, y la app encuentra sola la fila de los títulos aunque arriba haya un membrete o filas vacías (también en CSV). Si no acierta, la cambiás a mano.
 - **Detección de tipos:** numérica, categórica, fecha o texto/ID. Los identificadores (número de cliente, DNI…) no se suman como KPI.
 - **Preparar los datos** (en *Datos*), como el editor de Power Query: cambiás a mano el tipo de una columna, agregás columnas calculadas con fórmulas al estilo DAX (`[total] / [cantidad]`, `SI([total] > 1000; "Grande"; "Chica")`) y ves los pasos aplicados. Los pasos se guardan en un archivo y se reusan con los datos del mes siguiente.
+- **Sumar otra tabla** (en *Datos*): ponés varios meses uno abajo del otro (*Anexar consultas*) o traés columnas de una lista de productos, clientes o vendedores (*Combinar consultas* o BUSCARV). La app sugiere qué columna une las tablas, nunca duplica filas y te avisa cuáles no encontraron pareja.
+- **Preguntale a tus datos** (en *Resumen*): escribís `top 5 vendedores en Norte en 2025` y te responde con una frase y un gráfico. No usa IA ni tiene costo: reconoce tus columnas, tus valores y un vocabulario fijo. Siempre dice qué entendió, qué palabras no tuvo en cuenta, y cómo se hace lo mismo en DAX y en Pandas.
 - **Filtros automáticos** en la barra lateral: elegís por qué columnas filtrar, ves cuántos filtros hay activos y los limpiás con un botón.
 - **Menú ilustrado:** cada sección tiene su dibujo y queda en la dirección de la página (`?menu=Ventas`), así podés compartir el link a una sección.
 - **Sección Ventas**, inspirada en los tableros comerciales más usados:
@@ -37,6 +39,8 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 - **Reporte interactivo en HTML:** KPIs, hallazgos y todos los gráficos en un solo archivo que se abre en cualquier navegador (para mandar por mail o WhatsApp).
 - **Modo claro y oscuro** con tema propio (tipografía Inter).
 
+![Preguntale a tus datos](docs/captura-preguntar.png)
+
 ![Sección Ventas](docs/captura-ventas.png)
 
 ![Sección Comparar](docs/captura-comparar.png)
@@ -54,6 +58,9 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 │   ├── columnas.py         ← detección de tipos, números y fechas
 │   ├── preparar.py         ← pasos: cambio de tipo, columnas calculadas, guardar y cargar
 │   ├── formulas.py         ← lenguaje de fórmulas (seguro: nunca ejecuta código)
+│   ├── combinar.py         ← sumar otras tablas: filas abajo o columnas al costado
+│   ├── preguntas.py        ← entiende preguntas en español y las pasa a una consulta
+│   ├── textos.py           ← comparar textos sin acentos ni mayúsculas
 │   ├── comparar.py         ← sección Comparar: dos grupos o dos períodos
 │   ├── filtros.py          ← filtros de la barra lateral
 │   ├── graficos.py         ← KPIs, gráficos, pronóstico y plantilla visual de Plotly
@@ -67,7 +74,7 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 │   ├── hallazgos.py        ← hallazgos automáticos en texto
 │   └── exportar.py         ← descarga en Excel/CSV y resumen
 ├── tests/                  ← pruebas automáticas (python -m pytest)
-├── data/ventas_ejemplo.csv ← datos de ejemplo
+├── data/                   ← datos de ejemplo (ventas y vendedores)
 ├── .streamlit/config.toml  ← tema (claro/oscuro) y límite de subida
 └── requirements.txt
 ```
@@ -97,3 +104,4 @@ Para correr las pruebas: `pip install pytest` y `python -m pytest`.
 - [x] Fase 6: análisis avanzado (clic para filtrar, pronóstico, Pareto, cascada, árbol, calendario, matriz) y reporte HTML
 - [x] Fase 7: menú ilustrado, sección Ventas, paletas de colores, logo propio y más formas de gráfico
 - [x] Fase 8: preparar los datos (tipos a mano, columnas calculadas, pasos guardados) y sección Comparar
+- [x] Fase 9: preguntas en español, sumar otras tablas y ejes de fecha sin meses en inglés

@@ -20,6 +20,11 @@ AGREGACIONES = {"Suma": "sum", "Promedio": "mean", "Mediana": "median", "Conteo"
 SIN_VALOR = "(cantidad de registros)"
 CONTEO = "Cantidad de registros"  # nombre de la columna calculada; no "Registros", que puede venir en el archivo
 
+# Plotly escribe los meses en inglés ("Jan 2025"): en los ejes de tiempo usamos números, que se leen igual en todos lados.
+_UN_DIA = 86_400_000  # en milisegundos, como los mide Plotly
+FECHAS_EN_EJE = [dict(dtickrange=[None, _UN_DIA], value="%d/%m %H:%M"), dict(dtickrange=[_UN_DIA, "M1"], value="%d/%m/%y"),
+                 dict(dtickrange=["M1", "M12"], value="%m/%Y"), dict(dtickrange=["M12", None], value="%Y")]
+
 # Plantilla única: todos los gráficos comparten fuente, paleta y fondo transparente
 # (así se ven bien tanto en modo claro como en modo oscuro).
 pio.templates["dashboard"] = go.layout.Template(layout=go.Layout(
@@ -59,6 +64,8 @@ def _estilo(fig, alto: int = 360, margen: int = 8):
     """Estilo común: plantilla propia, sin título interno, márgenes chicos."""
     fig.update_layout(template="dashboard", height=alto, margin=dict(l=margen, r=margen, t=margen, b=margen),
                       colorway=paletas.colores(), font_color=paletas.color_texto())
+    if any(getattr(t, "x", None) is not None and pd.api.types.is_datetime64_any_dtype(pd.Series(t.x).infer_objects()) for t in fig.data):
+        fig.update_xaxes(tickformatstops=FECHAS_EN_EJE, hoverformat="%d/%m/%Y")
     if fig.layout.legend.orientation is None:  # leyenda arriba, salvo que el gráfico ya elija otra
         fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, title=None))
     return fig
