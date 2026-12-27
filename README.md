@@ -1,6 +1,11 @@
-# 📊 CSV Dashboard
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="marca/logo-oscuro.svg">
+  <img src="marca/logo.svg" alt="Vistazo" height="64">
+</picture>
 
-App web en Python que recibe **cualquier archivo CSV o Excel** y genera automáticamente un dashboard interactivo:
+# Vistazo
+
+**Tus datos, de un vistazo.** App web en Python que recibe **cualquier archivo CSV o Excel** y genera automáticamente un dashboard interactivo:
 KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, sin Power BI ni DAX.
 
 ![Captura del dashboard](docs/captura.png)
@@ -19,7 +24,7 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
   - **Podio** de vendedores, clientes o la categoría que elijas, con la variación del último período.
   - **Vitrina:** una tarjeta con imagen por rubro o producto y un botón para filtrar. Si el CSV trae una columna con links a fotos, usa tus fotos.
   - **Burbujas** (volumen contra valor), **rosa de estacionalidad**, **carrera de posiciones**, **flujo** (Sankey) y **embudo** si hay una columna de etapas.
-- **Paletas de colores** (Vibrante, Océano, Atardecer, Selva) que cambian toda la app. Cada categoría conserva su color en todos los gráficos, aunque filtres.
+- **Paletas de colores** (Vistazo, Vibrante, Océano, Atardecer, Selva) que cambian toda la app. Cada categoría conserva su color en todos los gráficos, aunque filtres.
 - **Tu marca:** título y logo propios en el encabezado.
 - **Hallazgos automáticos** en lenguaje natural (categoría que más aporta, mejor mes, variación del último período, correlaciones, Pareto).
 - **KPIs con tendencia:** total o promedio, variación contra el período anterior y mini gráfico de evolución.
@@ -66,6 +71,7 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 │   ├── graficos.py         ← KPIs, gráficos, pronóstico y plantilla visual de Plotly
 │   ├── ventas.py           ← sección Ventas: meta, podio, vitrina, burbujas, estacionalidad, carrera, flujo
 │   ├── paletas.py          ← paletas de colores y color fijo por categoría
+│   ├── marca.py            ← nombre, lema y logo de la app
 │   ├── ilustraciones.py    ← dibujos SVG: portada, menú y rubros
 │   ├── estilo.py           ← CSS y bloques visuales (encabezado, menú, tarjetas)
 │   ├── analisis.py         ← Pareto, cascada, árbol de descomposición, calendario y matriz
@@ -73,6 +79,7 @@ KPIs, gráficos, filtros y exportación. Hecha con Streamlit, Pandas y Plotly, s
 │   ├── calidad.py          ← puntaje y alertas de calidad de datos
 │   ├── hallazgos.py        ← hallazgos automáticos en texto
 │   └── exportar.py         ← descarga en Excel/CSV y resumen
+├── marca/                  ← logo, ícono, imagen para redes y guía de marca
 ├── tests/                  ← pruebas automáticas (python -m pytest)
 ├── data/                   ← datos de ejemplo (ventas y vendedores)
 ├── .streamlit/config.toml  ← tema (claro/oscuro) y límite de subida
@@ -105,3 +112,4 @@ Para correr las pruebas: `pip install pytest` y `python -m pytest`.
 - [x] Fase 7: menú ilustrado, sección Ventas, paletas de colores, logo propio y más formas de gráfico
 - [x] Fase 8: preparar los datos (tipos a mano, columnas calculadas, pasos guardados) y sección Comparar
 - [x] Fase 9: preguntas en español, sumar otras tablas y ejes de fecha sin meses en inglés
+- [x] Fase 10: marca propia: nombre, logo, ícono y colores

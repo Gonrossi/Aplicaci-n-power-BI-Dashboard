@@ -10,7 +10,7 @@ from html import escape
 
 import streamlit as st
 
-from utils import ilustraciones, paletas
+from utils import ilustraciones, marca, paletas
 
 # Menú: nombre de la pestaña y la ayuda corta que se lee debajo.
 MENU = [("Resumen", "Lo esencial"), ("Ventas", "Metas y podio"), ("Análisis", "Los porqués"), ("Comparar", "Uno contra otro"),
@@ -147,11 +147,6 @@ _CSS = """
 
 /* Barra lateral */
 [data-testid="stSidebar"] { border-right: 1px solid var(--card-borde); }
-.marca { display: flex; align-items: center; gap: .7rem; margin: .2rem 0 1rem; }
-.marca .logo { width: 2.5rem; height: 2.5rem; border-radius: .8rem; display: grid; place-items: center; font-size: 1.3rem;
-  background: linear-gradient(135deg, var(--h1), var(--h3)); box-shadow: 0 8px 18px -8px rgba(59,130,246,.8); color: #fff; }
-.marca .nombre { font-family: "Plus Jakarta Sans", sans-serif; font-weight: 800; font-size: 1.15rem; line-height: 1.1; }
-.marca .sub { font-size: .78rem; color: var(--suave); }
 
 /* Encabezados con degradé */
 .hero { position: relative; overflow: hidden; border-radius: 1.4rem; padding: 2rem 2.3rem; color: #fff;
@@ -160,7 +155,7 @@ _CSS = """
   background: radial-gradient(circle, rgba(255,255,255,.22), transparent 65%); }
 .hero::before { content: ""; position: absolute; width: 300px; height: 300px; left: 35%; bottom: -220px; border-radius: 50%;
   background: radial-gradient(circle, rgba(255,255,255,.12), transparent 65%); }
-.hero h1 { color: #fff !important; margin: 0 0 .35rem; font-size: 2.4rem; line-height: 1.1; padding: 0; }
+.hero h1 { font-family: "Plus Jakarta Sans", Inter, sans-serif; font-weight: 800; letter-spacing: -.02em; color: #fff !important; margin: 0 0 .35rem; font-size: 2.4rem; line-height: 1.1; padding: 0; }
 .hero p { color: rgba(255,255,255,.88); margin: 0; font-size: 1.05rem; max-width: 48rem; }
 .hero .chip { display: inline-flex; align-items: center; gap: .35rem; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.28);
   padding: .25rem .75rem; border-radius: 999px; font-size: .8rem; margin: 0 .35rem .8rem 0; backdrop-filter: blur(6px); }
@@ -267,11 +262,6 @@ def aplicar():
     st.html(_variables())
 
 
-def marca():
-    st.html('<div class="marca"><div class="logo">📊</div><div><div class="nombre">CSV Dashboard</div>'
-            '<div class="sub">Tus datos, en un tablero</div></div></div>')
-
-
 def _portada() -> str:
     return f'<img class="portada" src="{ilustraciones.uri(ilustraciones.portada())}" alt="">'
 
@@ -294,8 +284,8 @@ def bienvenida():
     st.html(f"""
     <div class="hero grande" style="padding:2.4rem 2.6rem">
       <div class="fila" style="align-items:center"><div class="textos">
-        <span class="chip">✨ Streamlit · Pandas · Plotly</span>
-        <h1 style="font-size:2.9rem">Convertí tu CSV en un tablero que vende</h1>
+        <span class="chip">{marca.NOMBRE} · CSV, Excel y Parquet</span>
+        <h1 style="font-size:2.9rem">{marca.LEMA}</h1>
         <p>Subí un archivo y en segundos tenés metas, podio de vendedores, vitrina de productos, gráficos interactivos
            y hallazgos automáticos. Sin Power BI, sin DAX, sin configurar nada.</p>
       </div>{_portada()}</div>

@@ -11,6 +11,8 @@ import plotly.graph_objects as go
 import plotly.io as pio
 from plotly.offline import get_plotlyjs_version
 
+from utils import marca
+
 _NEGRITA = re.compile(r"\*\*(.+?)\*\*")
 _CURSIVA = re.compile(r"\*(.+?)\*")
 _ESCAPES = re.compile(r"\\(.)")
@@ -35,8 +37,9 @@ def _icono(icono: str) -> str:
 _CSS = """
 *{box-sizing:border-box} body{margin:0;font-family:Inter,system-ui,sans-serif;background:#f8fafc;color:#0f172a}
 .envoltura{max-width:1200px;margin:0 auto;padding:28px 24px 48px}
-.hero{border-radius:22px;padding:30px 34px;color:#fff;background:linear-gradient(120deg,#1d4ed8,#2563eb 50%,#0891b2);
+.hero{border-radius:22px;padding:30px 34px;color:#fff;background:linear-gradient(120deg,#172e7c,#1d4ed8 50%,#2563eb);
   box-shadow:0 24px 50px -24px rgba(29,78,216,.7)}
+.hero svg{width:44px;height:44px;margin-bottom:12px;border-radius:12px;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
 .hero h1{margin:0 0 6px;font-size:30px;font-weight:800;letter-spacing:-.02em} .hero p{margin:0;opacity:.9}
 .chips{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
 .chip{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.25);padding:4px 12px;border-radius:999px;font-size:13px}
@@ -66,8 +69,8 @@ def generar_html(nombre: str, chips: list[str], kpis: list[tuple[str, str, str |
               f"<link href='https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap' rel='stylesheet'>"
               f"<script src='https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js' charset='utf-8'></script>"
               f"<style>{_CSS}</style></head><body><div class='envoltura'>",
-              f"<div class='hero'><h1>Reporte de {escape(nombre)}</h1>"
-              f"<p>Generado el {datetime.now():%d/%m/%Y a las %H:%M} con CSV Dashboard</p><div class='chips'>"
+              f"<div class='hero'>{marca.ICONO_SVG}<h1>Reporte de {escape(nombre)}</h1>"
+              f"<p>Generado el {datetime.now():%d/%m/%Y a las %H:%M} con {marca.NOMBRE}</p><div class='chips'>"
               + "".join(f"<span class='chip'>{escape(c)}</span>" for c in chips) + "</div></div>"]
     if kpis:
         partes.append("<h2>Indicadores principales</h2><div class='kpis'>")
