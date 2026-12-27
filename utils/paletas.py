@@ -12,6 +12,12 @@ import streamlit as st
 NEUTRO = "#94a3b8"  # para "Otros" y para las categorías que no entran en los 8 colores
 
 PALETAS = {
+    # La de la marca (ver marca/README.md): azul y amarillo. Los 8 colores son los validados de "Vibrante".
+    "Vistazo": {
+        "icono": "👁️", "colores": ["#2563eb", "#f2a600", "#e2498a", "#0aa5d6", "#f4633a", "#00a88f", "#7c4ddb", "#0aa84f"],
+        "escala": ["#dbeafe", "#93c5fd", "#3b82f6", "#1e3a8a"], "hero": ["#172e7c", "#1d4ed8", "#2563eb"],
+        "tarjetas": ["#1d4ed8", "#0f766e", "#f2a600", "#1e3a8a"],
+    },
     "Vibrante": {
         "icono": "🎨", "colores": ["#2563eb", "#f2a600", "#e2498a", "#0aa5d6", "#f4633a", "#00a88f", "#7c4ddb", "#0aa84f"],
         "escala": ["#dbeafe", "#93c5fd", "#3b82f6", "#1e3a8a"], "hero": ["#1d4ed8", "#4f46e5", "#a21caf"],
@@ -33,7 +39,7 @@ PALETAS = {
         "tarjetas": ["#166534", "#0f766e", "#f2a600", "#0b5f96"],
     },
 }
-PREDETERMINADA = "Vibrante"
+PREDETERMINADA = "Vistazo"
 
 
 def activa() -> dict:

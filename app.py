@@ -1,5 +1,5 @@
 """
-CSV Dashboard: subís cualquier CSV (o Excel) y genera un dashboard interactivo.
+Vistazo: subís cualquier CSV (o Excel) y genera un dashboard interactivo.
 
 Fase 1: carga y resumen · Fase 2: tipos y filtros · Fase 3: KPIs y gráficos
 Fase 4: exportación y layout · Fase 5: auditoría, calidad de datos, hallazgos y rediseño.
@@ -7,6 +7,7 @@ Fase 6: clic para filtrar, pronóstico, pestaña Análisis (Pareto, cascada, cal
 Fase 7: menú ilustrado, sección Ventas (meta, podio, vitrina, flujo…), paletas de colores y logo propio.
 Fase 8: preparar los datos (tipos a mano, columnas calculadas, pasos guardados) y sección Comparar.
 Fase 9: preguntas en español, sumar otras tablas y aviso al navegador de que la app ya está en español.
+Fase 10: marca propia (nombre, logo y colores; ver utils/marca.py y la carpeta marca/).
 
 Ejecutar con:  streamlit run app.py
 """
@@ -47,7 +48,7 @@ def _refrescar_modulos(carpeta: Path):
 
 _refrescar_modulos(Path(__file__).parent / "utils")
 
-from utils import analisis, calidad, combinar, comparar, estilo, hallazgos, paletas, preguntas, preparar, ventas  # noqa: E402
+from utils import analisis, calidad, combinar, comparar, estilo, hallazgos, marca, paletas, preguntas, preparar, ventas  # noqa: E402
 from utils.carga import EXTENSIONES, ErrorDeCarga, detectar_fila, leer_archivo, listar_hojas  # noqa: E402
 from utils.columnas import (COLOR_TIPO,  # noqa: E402
                             ICONO_TIPO, NOMBRE_TIPO, es_link_imagen,
@@ -65,7 +66,8 @@ RAIZ = Path(__file__).parent
 EJEMPLO = RAIZ / "data" / "ventas_ejemplo.csv"
 EJEMPLO_VENDEDORES = RAIZ / "data" / "vendedores_ejemplo.csv"  # para probar "Sumar otra tabla"
 
-st.set_page_config(page_title="CSV Dashboard", page_icon=":material/insights:", layout="wide")
+st.set_page_config(page_title=f"{marca.NOMBRE} · {marca.LEMA}", page_icon=marca.ICONO_PNG, layout="wide")
+st.logo(marca.logo(paletas.es_oscuro()), size="large", icon_image=marca.ICONO_PNG)
 
 estilo.aplicar()  # CSS propio: degradés, tarjetas y pestañas (ver utils/estilo.py)
 st.session_state["_reporte"] = []  # acá se juntan los gráficos de esta corrida para el reporte HTML
@@ -181,7 +183,6 @@ def aplicar_filtro(col: str, valor, etiqueta: str, prefijo: str):
 
 # ================================================================ Barra lateral: carga
 with st.sidebar:
-    estilo.marca()
     archivo = st.file_uploader("Subí tu archivo", type=EXTENSIONES,
                                help="CSV con cualquier separador (, ; tab |), Excel o Parquet.")
     zona_tabla = st.container()  # acá van la hoja y la fila de títulos, cuando ya hay un archivo
